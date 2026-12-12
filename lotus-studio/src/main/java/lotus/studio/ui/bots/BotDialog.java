@@ -109,6 +109,8 @@ public final class BotDialog {
     var ui = k.ui();
     var t = k.theme();
     var b = d.bot();
+    var proposal = d.proposal();
+    boolean deleting = proposal.filter(Crew.Proposal::delete).isPresent();
     Message cancel = new BotsMessage.Discard();
     Message save = new BotsMessage.Save();
     var close =
@@ -119,7 +121,7 @@ public final class BotDialog {
     parts.add(
         ui.row(
                 k.icon(Icons.BOT, 16).color(t.mutedForeground()),
-                k.text(d.isNew() ? "New Bot" : "Edit Bot", Type.SM)
+                k.text(deleting ? "Delete Bot?" : d.isNew() ? "New Bot" : "Edit Bot", Type.SM)
                     .fontWeight(FontWeight.MEDIUM)
                     .color(t.foreground()),
                 ui.row().grow(1),
@@ -128,12 +130,36 @@ public final class BotDialog {
             .align(Align.CENTER)
             .key("title"));
     parts.add(
-        k.text(
-                "A bot is a way to run a session that an agent can start sessions with: a model"
-                    + " chosen for the job, and what it is told with each task.",
-                Type.SM)
-            .color(t.mutedForeground())
-            .key("about"));
+        proposal
+            .<Node.Keyed<Message>>map(p ->
+                ui.row(
+                        k.icon(Icons.SPARKLES, 14).color(t.mutedForeground()),
+                        k.text(
+                                p.delete()
+                                    ? "The agent in “"
+                                        + p.by()
+                                        + "” proposes to delete this bot. Sessions it ran stay;"
+                                        + " it starts no more. The agent is told what you choose."
+                                    : "The agent in “"
+                                        + p.by()
+                                        + "” proposes this bot. Save it as it is, change it first,"
+                                        + " or cancel; the agent is told what you do.",
+                                Type.SM)
+                            .color(t.foreground())
+                            .grow(1)
+                            .width(0))
+                    .gap(t.space(2))
+                    .padding(Insets.symmetric(t.space(2), t.space(3)))
+                    .radius(t.radiusMd())
+                    .background(t.muted())
+                    .key("about"))
+            .orElseGet(() ->
+                k.text(
+                        "A bot is a way to run a session that an agent can start sessions with: a"
+                            + " model chosen for the job, and what it is told with each task.",
+                        Type.SM)
+                    .color(t.mutedForeground())
+                    .key("about")));
     parts.add(
         field(
                 k,
@@ -237,7 +263,7 @@ public final class BotDialog {
             .align(Align.CENTER)
             .key("worktree"));
     var delete =
-        d.isNew()
+        d.isNew() || deleting
             ? ui.row()
             : k.button(
                 "Delete",
@@ -251,15 +277,24 @@ public final class BotDialog {
                 Kit.Variant.DESTRUCTIVE,
                 Kit.Size.SM);
     parts.add(
-        ui.row(
-                delete,
-                ui.row().grow(1),
-                k.button("Cancel", cancel, Kit.Variant.GHOST, Kit.Size.SM),
-                k.button(
-                    d.isNew() ? "Add" : "Save",
-                    save,
-                    b.name().isBlank() ? Kit.Variant.SECONDARY : Kit.Variant.PRIMARY,
-                    Kit.Size.SM))
+        (deleting
+                ? ui.row(
+                    ui.row().grow(1),
+                    k.button("Keep", cancel, Kit.Variant.GHOST, Kit.Size.SM),
+                    k.button(
+                        "Delete",
+                        (Message) new BotsMessage.Delete(b.id()),
+                        Kit.Variant.DESTRUCTIVE,
+                        Kit.Size.SM))
+                : ui.row(
+                    delete,
+                    ui.row().grow(1),
+                    k.button("Cancel", cancel, Kit.Variant.GHOST, Kit.Size.SM),
+                    k.button(
+                        d.isNew() ? "Add" : "Save",
+                        save,
+                        b.name().isBlank() ? Kit.Variant.SECONDARY : Kit.Variant.PRIMARY,
+                        Kit.Size.SM)))
             .gap(t.space(2))
             .align(Align.CENTER)
             .padding(Insets.of(t.space(1), 0, 0, 0))

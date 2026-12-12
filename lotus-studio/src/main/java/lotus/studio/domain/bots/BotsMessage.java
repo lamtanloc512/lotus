@@ -1,16 +1,19 @@
 package lotus.studio.domain.bots;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import lotus.api.Result;
 import lotus.studio.domain.Message;
+import lotus.studio.domain.agent.WorktreeSession;
 
 /**
  * What the user does to the bots, and what comes back (ADR 0076): the list read at launch, the
  * dialog opened on a new bot or on one in the list, its fields changed, the bot saved, deleted or
- * the dialog shut, the list kept, and a session's own bots changed or brought back with its window.
- * Sealed so the handler's {@code switch} is checked.
+ * the dialog shut, the list kept, a session's own bots changed or brought back with its window, and
+ * the calls agents make through the crew's tools. Sealed so the handler's {@code switch} is
+ * checked.
  */
 public sealed interface BotsMessage extends Message {
 
@@ -82,6 +85,48 @@ public sealed interface BotsMessage extends Message {
   record Kept(Result<Boolean> kept) implements BotsMessage {
     public Kept {
       Objects.requireNonNull(kept, "kept");
+    }
+  }
+
+  /**
+   * Session {@code session}'s agent made call {@code call} through the crew's tools, numbered
+   * {@code id}; it waits until the window answers that number.
+   */
+  record Asked(long id, String session, CrewCall call) implements BotsMessage {
+    public Asked {
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(call, "call");
+    }
+  }
+
+  /**
+   * The worktree for session {@code child}, which a worktree bot runs, made or not; call {@code id}
+   * waits to hear, and the session is then given {@code prompt}.
+   */
+  record TreeMade(long id, String child, String prompt, Result<WorktreeSession> made)
+      implements BotsMessage {
+    public TreeMade {
+      Objects.requireNonNull(child, "child");
+      Objects.requireNonNull(prompt, "prompt");
+      Objects.requireNonNull(made, "made");
+    }
+  }
+
+  /** An agent's call was answered, or why the answer could not be handed over. */
+  record Answered(Result<Boolean> taken) implements BotsMessage {
+    public Answered {
+      Objects.requireNonNull(taken, "taken");
+    }
+  }
+
+  /**
+   * The sessions bots run and their worktrees, as the workspace kept them, in place of what those
+   * sessions had.
+   */
+  record Spawns(Map<String, Bots.Spawned> spawned, Map<String, Path> trees) implements BotsMessage {
+    public Spawns {
+      spawned = Map.copyOf(spawned);
+      trees = Map.copyOf(trees);
     }
   }
 }

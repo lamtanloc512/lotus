@@ -114,8 +114,17 @@ class WorkspaceLawsTest {
    */
   private static Snapshot botted(Snapshot w, List<Bots.Override> list) {
     var bots = new HashMap<String, Map<String, Bots.Override>>();
+    var spawned = new HashMap<String, Bots.Spawned>();
+    var trees = new HashMap<String, Path>();
     for (int i = 0; i < list.size() && i < w.sessions().size(); i++) {
-      bots.put(w.sessions().get(i), Map.of("r" + i, list.get(i), "critic", Bots.Override.NONE));
+      var id = w.sessions().get(i);
+      bots.put(id, Map.of("r" + i, list.get(i), "critic", Bots.Override.NONE));
+      if (i % 2 == 1) {
+        spawned.put(id, new Bots.Spawned(w.sessions().getFirst() + " x\\", "r" + i));
+      }
+      if (i == 1) {
+        trees.put(id, Path.of("/work/tree " + i));
+      }
     }
     return new Snapshot(
         w.tabs(),
@@ -134,7 +143,27 @@ class WorkspaceLawsTest {
         w.drafts(),
         w.pins(),
         w.asked(),
-        bots);
+        bots,
+        spawned,
+        trees);
+  }
+
+  /**
+   * A workspace file of version 7, written before the sessions bots run were kept, still reads,
+   * with none; their lines are not read in it.
+   */
+  @Example
+  void aFileOfVersionSevenStillReadsAndKnowsNoSessionsBotsRun() {
+    var head = "\nsession s1\nsession s2\nsession-shown 0\n";
+    var w = Snapshot.decode(Snapshot.HEADER_7 + head);
+    assertThat(w.fold(Snapshot::spawned, e -> Map.of("x", new Bots.Spawned("y", "z")))).isEmpty();
+    assertThat(Snapshot.decode(Snapshot.HEADER_7 + head + "session-by 1 r s1\n").isOk()).isFalse();
+    assertThat(Snapshot.decode(Snapshot.HEADER_7 + head + "session-tree 1 /t\n").isOk()).isFalse();
+    var kept =
+        Snapshot.decode(Snapshot.HEADER + head + "session-by 1 r s1\nsession-tree 1 /t\n")
+            .fold(w2 -> w2, e -> null);
+    assertThat(kept.spawned()).isEqualTo(Map.of("s2", new Bots.Spawned("s1", "r")));
+    assertThat(kept.trees()).isEqualTo(Map.of("s2", Path.of("/t")));
   }
 
   /**

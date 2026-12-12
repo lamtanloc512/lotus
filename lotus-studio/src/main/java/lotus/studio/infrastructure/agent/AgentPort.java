@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
@@ -12,6 +13,7 @@ import lotus.agent.Questions;
 import lotus.agent.Session;
 import lotus.agent.opencode.SignIn;
 import lotus.agent.scope.AgentSettings;
+import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.ai.Access;
 import lotus.studio.domain.lsp.Trust;
 
@@ -34,6 +36,20 @@ public interface AgentPort {
    */
   void run(
       Path root, Session session, String request, Session.Mode mode, Consumer<AgentEvent> emit);
+
+  /**
+   * As above, on {@code on} when it names a model, as a session a bot runs does (ADR 0076), else on
+   * the model the settings name. A port with one model runs every request on it.
+   */
+  default void run(
+      Path root,
+      Session session,
+      String request,
+      Session.Mode mode,
+      Optional<Model> on,
+      Consumer<AgentEvent> emit) {
+    run(root, session, request, mode, emit);
+  }
 
   /**
    * Answers the calls a paused run waits for: {@code allowed} names each call and whether it may

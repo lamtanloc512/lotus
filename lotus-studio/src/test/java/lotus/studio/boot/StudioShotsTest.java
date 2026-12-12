@@ -59,6 +59,7 @@ import lotus.studio.domain.ai.Access;
 import lotus.studio.domain.ai.AiMessage;
 import lotus.studio.domain.bots.Bots;
 import lotus.studio.domain.bots.BotsMessage;
+import lotus.studio.domain.bots.CrewCall;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.editor.Tab;
@@ -395,6 +396,28 @@ class StudioShotsTest {
       app.send(new BotsMessage.Open("reviewer")).settle();
       app.advance(Duration.ofSeconds(1)).frame().settle();
       write(out, "studio-bot-dialog", app, text);
+      app.send(new BotsMessage.Discard()).settle();
+      app.send(
+              new BotsMessage.Asked(
+                  1,
+                  "s1",
+                  new CrewCall.SaveBot(
+                      Map.of(
+                          "name",
+                          "Test writer",
+                          "role",
+                          "Writes the tests a change is missing",
+                          "instructions",
+                          "Write tests first.\nRun them before you answer.",
+                          "provider",
+                          "Claude Code",
+                          "model",
+                          "sonnet",
+                          "mode",
+                          "edits"))))
+          .settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-bot-dialog-proposed", app, text);
       app.send(new BotsMessage.Discard()).settle();
       app.send(
               new BotsMessage.Change(

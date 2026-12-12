@@ -186,7 +186,12 @@ public final class WorkspaceHandler implements Handler<WorkspaceMessage> {
                 kept.map(Snapshot::drafts).orElse(Map.of())))
         .combine(Requests.send(new SidebarMessage.Pins(kept.map(Snapshot::pins).orElse(List.of()))))
         .combine(
-            Requests.send(new BotsMessage.Overrides(kept.map(Snapshot::bots).orElse(Map.of()))));
+            Requests.send(new BotsMessage.Overrides(kept.map(Snapshot::bots).orElse(Map.of()))))
+        .combine(
+            Requests.send(
+                new BotsMessage.Spawns(
+                    kept.map(Snapshot::spawned).orElse(Map.of()),
+                    kept.map(Snapshot::trees).orElse(Map.of()))));
   }
 
   private static Next<Studio, Message> close(Studio s) {

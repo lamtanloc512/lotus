@@ -158,7 +158,8 @@ class WorkspaceHandlerTest {
         .containsExactly(
             new AgentMessage.Restore(Optional.of(ROOT), List.of(), -1, Map.of()),
             new SidebarMessage.Pins(List.of()),
-            new BotsMessage.Overrides(Map.of()));
+            new BotsMessage.Overrides(Map.of()),
+            new BotsMessage.Spawns(Map.of(), Map.of()));
   }
 
   @Example

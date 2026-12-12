@@ -173,8 +173,11 @@ first, each with its branch, where it is and the files changed there; a press op
 The bots (ADR 0076): the Bots menu in the Agent view's sidebar lists them and New Bot…; the dialog makes, edits and
 deletes one, kept in `~/.lotus-studio/bots.txt` (`domain.bots`, `BotFile`). Shot: `studio-bot-dialog`. The overview's
 Bots section turns a bot off for a session or gives it another model or effort there, kept in the workspace file
-(version 7). Shot: `studio-agent-view-overview-bots`.
+(version 7). Shot: `studio-agent-view-overview-bots`. The crew tools: an agent lists the bots, starts a session with
+one in a tab of its own (on the bot's model, in a worktree of its own when the bot asks for one), reads where it is,
+tells it more, and proposes a bot, or its deletion, in the bot's dialog for the user to answer (`CrewDesk`,
+`CrewRules`). Shot: `studio-bot-dialog-proposed`.
 
 Left: the palette commands that need work of their own (Close File Preview,
-once the Agent view shows files beside the chat), and the crew tools that start sessions with a bot.
+once the Agent view shows files beside the chat).
 

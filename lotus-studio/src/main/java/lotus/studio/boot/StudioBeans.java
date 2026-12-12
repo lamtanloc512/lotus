@@ -37,6 +37,7 @@ import lotus.studio.infrastructure.agent.AgentPort;
 import lotus.studio.infrastructure.agent.Backends;
 import lotus.studio.infrastructure.agent.KeyFile;
 import lotus.studio.infrastructure.agent.SessionStore;
+import lotus.studio.infrastructure.bots.CrewDesk;
 import lotus.studio.infrastructure.lsp.LanguagePort;
 import lotus.studio.infrastructure.lsp.LspClients;
 import lotus.studio.infrastructure.lsp.SearchPath;
@@ -86,19 +87,22 @@ final class StudioBeans {
   /**
    * The coding agent: AgentScope for a key's services, or Claude Code, Codex or OpenCode on this
    * machine, the provider, model and how the agent works read off the settings file at each run,
-   * the keys off {@code agent.properties}. A test gives its own {@code AgentPort}, which this
-   * producer then leaves alone.
+   * the keys off {@code agent.properties}, every provider given the crew's tools (ADR 0076). A test
+   * gives its own {@code AgentPort}, which this producer then leaves alone.
    */
   @Produces
   @Singleton
-  AgentPort agent(StudioHome home, SettingsFile settings, SessionStore sessions) {
-    return new Backends(
-        new KeyFile(home.root()),
-        () -> Model.of(settings.load()),
-        () -> Working.of(settings.load()).options(),
-        SearchPath.immediate(),
-        home.root(),
-        sessions::transcript);
+  AgentPort agent(StudioHome home, SettingsFile settings, SessionStore sessions, CrewDesk crew) {
+    var made =
+        new Backends(
+            new KeyFile(home.root()),
+            () -> Model.of(settings.load()),
+            () -> Working.of(settings.load()).options(),
+            SearchPath.immediate(),
+            home.root(),
+            sessions::transcript);
+    made.crew(crew);
+    return made;
   }
 
   /** Stops the agent when the container closes, and the language servers. */

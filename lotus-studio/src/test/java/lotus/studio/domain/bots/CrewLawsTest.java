@@ -2,8 +2,10 @@ package lotus.studio.domain.bots;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 import lotus.studio.domain.agent.Model;
@@ -18,7 +20,8 @@ import org.junit.jupiter.api.Test;
  * The laws of the bots as the window has them: saving a new bot adds one whose id no other bot has;
  * saving an edited one keeps the list's length and order and changes that bot alone; deleting takes
  * out that bot alone; a draft with a blank name saves nothing; the dialog is shut after a save or a
- * delete.
+ * delete; a session a bot runs runs on that bot as its parent has it, and in its worktree, while
+ * any other runs on the settings in the window's folder.
  */
 class CrewLawsTest {
 
@@ -91,5 +94,36 @@ class CrewLawsTest {
     var saved = crew.changed(bot.named(" Log reader ")).saved().orElseThrow();
     assertThat(saved.state().bots().getFirst().id()).isEqualTo("log-reader");
     assertThat(saved.state().bots().getFirst().name()).isEqualTo("Log reader");
+  }
+
+  @Property
+  void aSessionABotRunsRunsOnThatBotAsItsParentHasItAndInItsWorktree(
+      @ForAll("names") List<String> names,
+      @ForAll("efforts") AgentSettings.Effort effort,
+      @ForAll boolean overridden) {
+    var crew = with(names);
+    var folder = Path.of("/work/app");
+    var tree = Path.of("/work/app-tree");
+    assertThat(crew.runsOn("s2")).isEmpty();
+    assertThat(crew.root("s2", folder)).isEqualTo(folder);
+    for (var b : crew.state().bots()) {
+      var state = crew.state().spawned("s2", new Bots.Spawned("s1", b.id()));
+      if (overridden) {
+        state = state.override("s1", b.id(), Bots.Override.NONE.effort(Optional.of(effort)));
+      }
+      var placed = crew.state(state).tree("s2", tree);
+      var expected = overridden ? effort : b.effort();
+      assertThat(placed.runsOn("s2"))
+          .contains(new Model(b.provider(), b.model(), b.address(), expected));
+      assertThat(placed.runsOn("s1")).isEmpty();
+      assertThat(placed.root("s2", folder)).isEqualTo(tree);
+      assertThat(placed.root("s1", folder)).isEqualTo(folder);
+      assertThat(placed.deleted(b.id()).runsOn("s2")).isEmpty();
+    }
+  }
+
+  @Provide
+  Arbitrary<AgentSettings.Effort> efforts() {
+    return Arbitraries.of(AgentSettings.Effort.class);
   }
 }

@@ -11,6 +11,7 @@ import lotus.agent.AgentEvent;
 import lotus.agent.Context;
 import lotus.agent.Questions;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
@@ -22,9 +23,11 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.Carried;
+import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.agent.Restored;
 import lotus.studio.domain.agent.WorktreeSession;
+import lotus.studio.domain.bots.Bots;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.settings.Settings;
@@ -569,5 +572,45 @@ class AgentHandlerTest {
             working,
             new AgentMessage.Backgrounded(working.agent().session().id(), Result.ok(false)));
     assertThat(none.state().notice()).contains(AgentHandler.NO_COMMAND);
+  }
+
+  @Test
+  void aSessionABotRunsIsToldItsTaskAndRunsOnItsBotInItsWorktree() {
+    var s = at(true, false);
+    s = s.agent(s.agent().opened(Session.Mode.PLAN, "Review"));
+    var bot =
+        new Bots.Bot(
+            "reviewer",
+            "Reviewer",
+            "",
+            "",
+            AgentSettings.Provider.CODEX,
+            "",
+            "gpt-5",
+            AgentSettings.Effort.HIGH,
+            Session.Mode.PLAN,
+            true);
+    var tree = ROOT.resolveSibling("studio-agent-test-tree");
+    var state =
+        s.crew().state().bots(List.of(bot)).spawned("s2", new Bots.Spawned("s1", "reviewer"));
+    s = s.crew(s.crew().state(state).tree("s2", tree));
+
+    var next = handler.update(s, new AgentMessage.Tell("s2", "Look at Main."));
+    var run =
+        requests(next).stream()
+            .filter(RunAgent.class::isInstance)
+            .map(RunAgent.class::cast)
+            .findFirst()
+            .orElseThrow();
+    assertThat(run.root()).isEqualTo(tree);
+    assertThat(run.mode()).isEqualTo(Session.Mode.PLAN);
+    assertThat(run.on())
+        .contains(new Model(AgentSettings.Provider.CODEX, "gpt-5", "", AgentSettings.Effort.HIGH));
+    assertThat(next.state().agent().session().id()).isEqualTo("s1");
+    assertThat(next.state().agent().find("s2").orElseThrow().busy()).isTrue();
+
+    var busy = handler.update(next.state(), new AgentMessage.Tell("s2", "Also the tests."));
+    assertThat(requests(busy)).noneMatch(RunAgent.class::isInstance);
+    assertThat(handler.update(s, new AgentMessage.Tell("s9", "x")).state()).isEqualTo(s);
   }
 }

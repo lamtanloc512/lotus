@@ -29,7 +29,8 @@ import lotus.studio.domain.editor.Panes;
  * never an exception; a file of version 1, which knew no panes, and of version 2, which knew no
  * shells, and of version 3, which knew no sidebar width, and of version 4, which knew no sessions,
  * and of version 5, which knew no pins and no search asked, and of version 6, which knew no bots,
- * still read, with none; a draft kept, and a session's bots, are about a session the snapshot
+ * and of version 7, which knew no sessions bots run, still read, with none; a draft kept, a
+ * session's bots, and the bot and worktree a session runs with, are about a session the snapshot
  * names. Value type.
  *
  * @param tabs the open files, left to right
@@ -53,6 +54,8 @@ import lotus.studio.domain.editor.Panes;
  * @param asked what the Search page was asked: its query and the globs of its file filters
  * @param bots each session's own bots (ADR 0076): by its id, then the bot's, those it turned off or
  *     gave another model or effort; none that changes nothing
+ * @param spawned the sessions a bot runs, by their ids: the session that started each and its bot
+ * @param trees the worktree each session a worktree bot runs works in, by its id
  */
 public record Snapshot(
     List<FileTab> tabs,
@@ -71,10 +74,15 @@ public record Snapshot(
     Map<String, String> drafts,
     List<String> pins,
     Searched asked,
-    Map<String, Map<String, Bots.Override>> bots) {
+    Map<String, Map<String, Bots.Override>> bots,
+    Map<String, Bots.Spawned> spawned,
+    Map<String, Path> trees) {
 
   /** The first line of a workspace file: its format and version. */
-  public static final String HEADER = "lotus-studio-workspace 7";
+  public static final String HEADER = "lotus-studio-workspace 8";
+
+  /** The first line of a workspace file written before the sessions bots run were kept. */
+  public static final String HEADER_7 = "lotus-studio-workspace 7";
 
   /** The first line of a workspace file written before each session's bots were kept. */
   public static final String HEADER_6 = "lotus-studio-workspace 6";
@@ -117,6 +125,43 @@ public record Snapshot(
     pins = pins.stream().sorted().distinct().toList();
     Objects.requireNonNull(asked, "asked");
     bots = keptBots(sessions, bots);
+    spawned = only(sessions, spawned);
+    trees = only(sessions, trees);
+  }
+
+  /** The entries of {@code map} about a session of {@code sessions}. */
+  private static <V> Map<String, V> only(List<String> sessions, Map<String, V> map) {
+    var out = new HashMap<String, V>();
+    map.forEach((id, v) -> {
+      if (sessions.contains(id)) {
+        out.put(id, Objects.requireNonNull(v, "a session's entry"));
+      }
+    });
+    return Map.copyOf(out);
+  }
+
+  /** A window that kept no session a bot runs. */
+  public Snapshot(
+      List<FileTab> tabs,
+      Optional<Path> shown,
+      Set<Path> unfolded,
+      boolean terminal,
+      float height,
+      boolean search,
+      Optional<Panes> panes,
+      List<Optional<Path>> shells,
+      int shell,
+      int sidebar,
+      boolean agent,
+      List<String> sessions,
+      int session,
+      Map<String, String> drafts,
+      List<String> pins,
+      Searched asked,
+      Map<String, Map<String, Bots.Override>> bots) {
+    this(
+        tabs, shown, unfolded, terminal, height, search, panes, shells, shell, sidebar, agent,
+        sessions, session, drafts, pins, asked, bots, Map.of(), Map.of());
   }
 
   /** A window that kept no session's bots. */
@@ -318,7 +363,10 @@ public record Snapshot(
             session,
             drafts,
             pins,
-            asked);
+            asked,
+            bots,
+            spawned,
+            trees);
   }
 
   /**
@@ -350,9 +398,11 @@ public record Snapshot(
    * session, its id escaped, and {@code session-shown <place>} when there are any, and {@code
    * session-draft <place> <text>} for each draft, its text the rest of the line; then {@code
    * session-pin <id>} for each pinned session, its id escaped, then {@code session-bot <place>
-   * <bot> <off> <effort|-> <model|->} for each bot a session changed, the model escaped, and {@code
-   * search-query}, {@code search-include} and {@code search-exclude}, each with its text, escaped,
-   * when it is not empty. A path is the rest of its line, escaped ({@link Lines}). Pure.
+   * <bot> <off> <effort|-> <model|->} for each bot a session changed, the model escaped, {@code
+   * session-by <place> <bot> <parent>} for each session a bot runs and {@code session-tree <place>
+   * <folder>} for its worktree, escaped, and {@code search-query}, {@code search-include} and
+   * {@code search-exclude}, each with its text, escaped, when it is not empty. A path is the rest
+   * of its line, escaped ({@link Lines}). Pure.
    */
   public static String encode(Snapshot w) {
     var out = new StringBuilder(HEADER).append('\n');
@@ -434,6 +484,26 @@ public record Snapshot(
             .append('\n');
       }
     }
+    for (int i = 0; i < w.sessions().size(); i++) {
+      var by = w.spawned().get(w.sessions().get(i));
+      if (by != null) {
+        out.append("session-by ")
+            .append(i)
+            .append(' ')
+            .append(Lines.escape(by.bot()))
+            .append(' ')
+            .append(Lines.escape(by.parent()))
+            .append('\n');
+      }
+      var tree = w.trees().get(w.sessions().get(i));
+      if (tree != null) {
+        out.append("session-tree ")
+            .append(i)
+            .append(' ')
+            .append(Lines.escape(tree.toString()))
+            .append('\n');
+      }
+    }
     var asked = w.asked();
     if (!asked.query().isEmpty()) {
       out.append("search-query ").append(Lines.escape(asked.query())).append('\n');
@@ -509,6 +579,8 @@ public record Snapshot(
     var drafts = new HashMap<String, String>();
     var pins = new ArrayList<String>();
     var bots = new HashMap<String, Map<String, Bots.Override>>();
+    var spawned = new HashMap<String, Bots.Spawned>();
+    var trees = new HashMap<String, Path>();
     var query = "";
     var include = "";
     var exclude = "";
@@ -654,6 +726,22 @@ public record Snapshot(
             bots.computeIfAbsent(sessions.get(Integer.parseInt(w[0])), x -> new HashMap<>())
                 .put(w[1], o);
           }
+          case "session-by" -> {
+            var w = rest.split(" ", 3);
+            if (version < 8 || w.length != 3) {
+              return Result.err("not a session's bot: " + line);
+            }
+            spawned.put(
+                sessions.get(Integer.parseInt(w[0])),
+                new Bots.Spawned(Lines.unescape(w[2]), Lines.unescape(w[1])));
+          }
+          case "session-tree" -> {
+            var w = rest.split(" ", 2);
+            if (version < 8 || w.length != 2) {
+              return Result.err("not a session's worktree: " + line);
+            }
+            trees.put(sessions.get(Integer.parseInt(w[0])), Path.of(Lines.unescape(w[1])));
+          }
           case "search-query", "search-include", "search-exclude" -> {
             if (version < 6) {
               return Result.err("not a line of a workspace: " + line);
@@ -695,7 +783,9 @@ public record Snapshot(
               drafts,
               pins,
               new Searched(query, include, exclude),
-              bots));
+              bots,
+              spawned,
+              trees));
     } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
       return Result.err("not a workspace file: " + e.getMessage());
     }
@@ -706,7 +796,8 @@ public record Snapshot(
    * reads.
    */
   private static String headerOf(String text) {
-    for (var header : List.of(HEADER, HEADER_6, HEADER_5, HEADER_4, HEADER_3, HEADER_2, HEADER_1)) {
+    for (var header :
+        List.of(HEADER, HEADER_7, HEADER_6, HEADER_5, HEADER_4, HEADER_3, HEADER_2, HEADER_1)) {
       if (text.startsWith(header + "\n")) {
         return header;
       }
