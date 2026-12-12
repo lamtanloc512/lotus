@@ -144,8 +144,12 @@ is sent and about how many tokens it is, and the whole against the model's windo
 (`domain.agent.Carried`, `ReadContext`, `ui.agent.CarriedView`). Shots: `studio-agent-context`,
 `studio-agent-context-read`.
 
+New Session in a Worktree (ADR 0124): a worktree beside the checkout on a new branch, opened with
+a fresh session in it (`domain.agent.WorktreeSession`, `MakeWorktree`,
+`infrastructure.git.WorktreeMaker`), from History and the palette.
+
 Left: `claude mcp login` in a terminal for a server `mcp_authenticate` cannot sign in, a review of
-the whole session written by the agent, the palette commands that need work of their own (New Session in a
-Worktree, Inline Assist, Close File Preview), and the rest of the overview (sub-agents, worktrees, bots, background tasks, Customize,
+the whole session written by the agent, the palette commands that need work of their own (Inline Assist; Close
+File Preview, once the Agent view shows files beside the chat), and the rest of the overview (sub-agents, worktrees, bots, background tasks, Customize,
 the commands run, the changes).
 

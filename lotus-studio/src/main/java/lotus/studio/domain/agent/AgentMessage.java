@@ -129,6 +129,20 @@ public sealed interface AgentMessage extends Message {
     }
   }
 
+  /**
+   * A new session in a worktree of its own: a folder beside the checkout on a new branch, opened
+   * with a fresh session in it.
+   */
+  record NewWorktreeSession() implements AgentMessage {}
+
+  /** The worktree for a new session was made beside checkout {@code repo}, or could not be. */
+  record WorktreeMade(Path repo, Result<WorktreeSession> made) implements AgentMessage {
+    public WorktreeMade {
+      Objects.requireNonNull(repo, "repo");
+      Objects.requireNonNull(made, "made");
+    }
+  }
+
   /** What a request of the shown session carries, shown in a dialog over the window. */
   record ShowContext() implements AgentMessage {}
 

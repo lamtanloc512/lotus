@@ -103,6 +103,10 @@ public final class SidebarMenus {
     }
     out.add(MenuEntry.separator());
     out.add(item("New Session", new AgentMessage.NewSession()).icon(Icons.PLUS));
+    out.add(
+        item("New Session in a Worktree", new AgentMessage.NewWorktreeSession())
+            .icon(Icons.GIT_BRANCH)
+            .detail("Its own branch and folder"));
     return out;
   }
 

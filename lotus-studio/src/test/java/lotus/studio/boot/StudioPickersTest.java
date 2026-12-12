@@ -24,6 +24,7 @@ import lotus.core.TextMeasurer;
 import lotus.studio.application.Inbox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.pickers.PickerItem;
 import lotus.studio.domain.pickers.PickerRules;
@@ -39,7 +40,8 @@ import org.junit.jupiter.api.Test;
  * project button opens the worktree picker, which lists both and checks the open one, and choosing
  * the other opens its folder; the branch button lists the branches and the other worktree; outside
  * a repository the project button lists the projects opened before, kept on disk for the next
- * launch. Skipped when git is not installed.
+ * launch; New Session in a Worktree makes a worktree beside the repository and opens it with a
+ * fresh session. Skipped when git is not installed.
  */
 @QuarkusTest
 class StudioPickersTest {
@@ -147,6 +149,32 @@ class StudioPickersTest {
     until(app, s -> s.pickers().open().map(p -> p.items().size() == 2).orElse(false));
     var again = app.state().pickers().open().orElseThrow();
     assertThat(PickerRules.rows(again).get(again.selected()).name()).isEqualTo("shop-wip");
+  }
+
+  @Test
+  void aNewSessionInAWorktreeOpensAFreshCheckoutBesideTheRepository() throws Exception {
+    var app = start().send(new FilesMessage.Open(shop)).settle();
+    until(app, s -> s.git().repo().isPresent());
+    app.send(new AgentMessage.NewWorktreeSession()).settle();
+    until(
+        app,
+        s ->
+            s.folder()
+                .root()
+                .map(r -> r.getFileName().toString().startsWith("shop-2"))
+                .orElse(false));
+    var made = app.state().folder().root().orElseThrow();
+    assertThat(made.getParent()).isEqualTo(parent);
+    assertThat(made.resolve("a.txt")).hasContent("one\n");
+    until(app, s -> s.git().repo().isPresent() && s.pickers().owner().isPresent());
+    assertThat(PickerRules.branch(app.state()))
+        .hasValueSatisfying(b -> assertThat(b).startsWith("lotus/"));
+    assertThat(app.state().pickers().projects()).containsExactly(shop);
+    var a = app.state().agent();
+    assertThat(a.beside()).isTrue();
+    assertThat(a.sessions()).singleElement().satisfies(x -> assertThat(x.items()).isEmpty());
+    assertThat(app.state().toasts().shown())
+        .anySatisfy(t -> assertThat(t.title()).isEqualTo("New worktree"));
   }
 
   @Test

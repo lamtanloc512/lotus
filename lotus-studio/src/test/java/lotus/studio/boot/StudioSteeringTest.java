@@ -29,6 +29,7 @@ import lotus.studio.application.agent.DeleteSession;
 import lotus.studio.application.agent.ForgetMemory;
 import lotus.studio.application.agent.ListSessions;
 import lotus.studio.application.agent.LoadSession;
+import lotus.studio.application.agent.MakeWorktree;
 import lotus.studio.application.agent.ReadClock;
 import lotus.studio.application.agent.ReadContext;
 import lotus.studio.application.agent.RewindSession;
@@ -100,7 +101,8 @@ class StudioSteeringTest {
               performer(BackgroundCommand.class, r -> false),
               performer(SumUp.class, r -> ""),
               performer(ForgetMemory.class, r -> true),
-              performer(ReadContext.class, r -> Context.EMPTY)));
+              performer(ReadContext.class, r -> Context.EMPTY),
+              performer(MakeWorktree.class, r -> null)));
 
   private interface Work<R> {
     Object perform(R request);

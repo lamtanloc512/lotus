@@ -193,6 +193,11 @@ public final class StudioCommands {
                     "Show What a Request Carries",
                     "Agent",
                     new AgentMessage.ShowContext()),
+                Command.send(
+                    "agent.new-worktree-session",
+                    "New Session in a Worktree",
+                    "Agent",
+                    new AgentMessage.NewWorktreeSession()),
                 Command.when(
                     "agent.add-problems",
                     "Add Problems to Agent Thread",

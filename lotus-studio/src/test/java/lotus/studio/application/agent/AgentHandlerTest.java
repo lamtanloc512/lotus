@@ -15,6 +15,7 @@ import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Result;
+import lotus.kit.Kit;
 import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
@@ -23,6 +24,8 @@ import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.Carried;
 import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.agent.Restored;
+import lotus.studio.domain.agent.WorktreeSession;
+import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.settings.Settings;
 import org.junit.jupiter.api.Test;
@@ -211,6 +214,29 @@ class AgentHandlerTest {
     var nothing = handler.update(none, new AgentMessage.ShowContext());
     assertThat(requests(nothing)).isEmpty();
     assertThat(nothing.state().notice()).isEqualTo(AgentHandler.NO_FOLDER);
+  }
+
+  @Test
+  void aSessionInAWorktreeNeedsARepositoryAndOpensTheWorktreeOnceMade() {
+    var outside = handler.update(at(true, false), new AgentMessage.NewWorktreeSession());
+    assertThat(requests(outside)).isEmpty();
+    assertThat(outside.state().notice()).isEqualTo(AgentHandler.NOT_A_REPOSITORY);
+
+    var w = new WorktreeSession(Path.of("/tmp/shop-20261212-101500"), "lotus/20261212-101500");
+    var made = handler.update(at(true, false), new AgentMessage.WorktreeMade(ROOT, Result.ok(w)));
+    assertThat(made.state().agent().beside()).isTrue();
+    assertThat(sent(made)).contains(new FilesMessage.Open(w.folder()));
+    assertThat(made.state().toasts().shown())
+        .singleElement()
+        .satisfies(t -> assertThat(t.tone()).isEqualTo(Kit.Tone.SUCCESS));
+
+    var failed =
+        handler.update(
+            at(true, false), new AgentMessage.WorktreeMade(ROOT, Result.err("no commit")));
+    assertThat(sent(failed)).isEmpty();
+    assertThat(failed.state().toasts().shown())
+        .singleElement()
+        .satisfies(t -> assertThat(t.tone()).isEqualTo(Kit.Tone.ERROR));
   }
 
   @Test

@@ -140,8 +140,12 @@ session đang xem nạp trước mỗi request, theo loại, với nguồn của
 khoảng bao nhiêu token, cùng tổng so với cửa sổ ngữ cảnh của model (`domain.agent.Carried`,
 `ReadContext`, `ui.agent.CarriedView`). Ảnh chụp: `studio-agent-context`, `studio-agent-context-read`.
 
+New Session in a Worktree (ADR 0124): một worktree cạnh bản checkout trên một nhánh mới, được mở
+cùng một session mới trong đó (`domain.agent.WorktreeSession`, `MakeWorktree`,
+`infrastructure.git.WorktreeMaker`), từ History và palette.
+
 Còn lại: `claude mcp login` trong một tab terminal cho server mà `mcp_authenticate` không đăng nhập
-được, bản review cả session do agent viết, các lệnh palette cần phần việc riêng (New Session in a
-Worktree, Inline Assist, Close File Preview), và phần còn lại của tổng quan (sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh
+được, bản review cả session do agent viết, các lệnh palette cần phần việc riêng (Inline Assist; Close
+File Preview, khi Agent view đã hiện file cạnh khung chat), và phần còn lại của tổng quan (sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh
 đã chạy, các thay đổi).
 

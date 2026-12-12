@@ -140,6 +140,7 @@ class AgentSessionsTest {
               fake(SumUp.class),
               fake(ForgetMemory.class),
               fake(ReadContext.class),
+              fake(MakeWorktree.class),
               new Performer<ReadClock>() {
                 @Override
                 public Class<ReadClock> performs() {
@@ -430,6 +431,7 @@ class AgentSessionsTest {
             SumUp.class,
             ForgetMemory.class,
             ReadContext.class,
+            MakeWorktree.class,
             ReadClock.class,
             SteerAgent.class);
   }

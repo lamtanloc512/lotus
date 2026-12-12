@@ -19,10 +19,12 @@ import lotus.agent.Session;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Result;
+import lotus.kit.Kit;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
 import lotus.studio.application.files.CopyText;
+import lotus.studio.application.toasts.Notify;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Agent;
@@ -38,8 +40,10 @@ import lotus.studio.domain.agent.SessionFile;
 import lotus.studio.domain.agent.SessionLibrary;
 import lotus.studio.domain.agent.Steering;
 import lotus.studio.domain.agent.Working;
+import lotus.studio.domain.agent.WorktreeSession;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.editor.text.SelectedLines;
+import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.settings.SettingsMessage;
 
 /**
@@ -86,7 +90,8 @@ public final class AgentHandler implements Handler<AgentMessage> {
         BackgroundCommand.class,
         SumUp.class,
         ForgetMemory.class,
-        ReadContext.class);
+        ReadContext.class,
+        MakeWorktree.class);
   }
 
   @Override
@@ -104,6 +109,8 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.Summed(var id, var summary) -> summed(s, id, summary);
       case AgentMessage.Compacted(var id, var forgotten) ->
           Next.of(s.notice(forgotten.fold(x -> COMPACTED, why -> NOT_FORGOTTEN + why)));
+      case AgentMessage.NewWorktreeSession() -> newWorktreeSession(s);
+      case AgentMessage.WorktreeMade(var repo, var made) -> worktreeMade(s, made);
       case AgentMessage.ShowContext() -> showContext(s);
       case AgentMessage.ContextRead(var id, var context) -> Next.of(contextRead(s, id, context));
       case AgentMessage.CloseContext() ->
@@ -531,6 +538,50 @@ public final class AgentHandler implements Handler<AgentMessage> {
 
   /** What is said when the model could not sum the conversation up. */
   static final String NOT_SUMMED = "Could not sum up the conversation: ";
+
+  /** What is said when New Session in a Worktree is asked outside a git repository. */
+  public static final String NOT_A_REPOSITORY =
+      "A session in a worktree needs the folder to be in a git repository.";
+
+  /**
+   * A worktree asked for beside the open folder's checkout, for a new session; outside a git
+   * repository it is said instead.
+   */
+  private static Next<Studio, Message> newWorktreeSession(Studio s) {
+    if (s.folder().root().isEmpty()) {
+      return Next.of(s.notice(NO_FOLDER));
+    }
+    return s.git()
+        .top()
+        .map(top ->
+            Next.<Studio, Message>of(
+                s, Requests.ask(new MakeWorktree(top), r -> new AgentMessage.WorktreeMade(top, r))))
+        .orElseGet(() -> Next.of(s.notice(NOT_A_REPOSITORY)));
+  }
+
+  /**
+   * The worktree made: its folder opens, which starts a fresh session there, and the sessions are
+   * shown beside the code; one that could not be made is said.
+   */
+  private static Next<Studio, Message> worktreeMade(Studio s, Result<WorktreeSession> made) {
+    return made.fold(
+        w -> {
+          var told =
+              Notify.show(
+                  s.agent(s.agent().beside(true)),
+                  Kit.Tone.SUCCESS,
+                  "New worktree",
+                  "This session works in "
+                      + w.folder()
+                      + " on the branch "
+                      + w.branch()
+                      + ". Merge it when you are done.");
+          return Next.of(
+              told.state(),
+              Cmd.batch(told.cmd(), Requests.send(new FilesMessage.Open(w.folder()))));
+        },
+        why -> Notify.show(s, Kit.Tone.ERROR, "Could not start a session in a worktree", why));
+  }
 
   /**
    * The dialog of what a request of the shown session carries opened, and its backend asked what it
