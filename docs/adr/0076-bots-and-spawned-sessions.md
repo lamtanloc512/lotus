@@ -89,3 +89,27 @@ tools and take others only from MCP servers they are told about.
 - The crew tools add four schemas to each request of a crewed agent, and Codex runs them without asking.
 - Not done: a spawned session's result is not pushed to the caller (it asks with `session_status`); there is no limit
   on how many sessions an agent starts.
+- In Lotus Studio the bots are the same values (`domain.bots.Bots`, laws in `BotsLawsTest`) in the same format, kept
+  in `~/.lotus-studio/bots.txt` (`infrastructure.bots.BotFile`); while Studio has no list of its own it reads
+  Lotuspad's, and a list that does not read is never written over. The Agent view sidebar's Bots menu lists them,
+  each with its model and effort, and New Bot…; a press opens `ui.bots.BotDialog` (name, what it is for,
+  instructions, selects for provider, model, effort and mode, the worktree switch; Delete asks first), whose state is
+  `domain.bots.Crew` (laws in `CrewLawsTest`); a new bot runs on the model in use. Shot `studio-bot-dialog`. The
+  overview's Bots section (`ui.bots.BotRows`) shows each bot on a card with a switch that turns it off for the shown
+  session and selects that give it another model or effort there alone, ↶ giving it its own again; the workspace file,
+  now version 7, keeps them (`session-bot <place> <bot> <off> <effort|-> <model|->`, `Snapshot.bots`) and brings
+  them back with the window (`BotsMessage.Overrides`). Shot `studio-agent-view-overview-bots`.
+- Studio's crew: `infrastructure.bots.CrewDesk` is the `Crew` every provider gets (`Backends.crew`: Studio's own
+  agent as tools, Claude Code and Codex through `CrewServer`, started at the first run that wants it). Each call is
+  fired into the inbox as `BotsMessage.Asked` with a number of its own (`domain.bots.CrewCall`) and waits for
+  `AnswerCrew` with that number: two minutes, or half an hour for a proposal; a call not answered in time is told so.
+  `BotsHandler` answers through the pure `domain.bots.CrewRules` (laws in `CrewRulesLawsTest`). `spawn_session` opens
+  the session in a tab of its own beside the one shown (`Agent.opened`), under its parent in the sidebar, and tells it
+  the bot's instructions and the task (`AgentMessage.Tell`); a worktree bot's session waits for its worktree
+  (`MakeWorktree`, `BotsMessage.TreeMade`) and then works there. A session a bot runs runs on that bot as its parent
+  has it and in its worktree (`Crew.runsOn`, `Crew.root`, `RunAgent.on`, `AgentPort.run` with a model); its answers,
+  steers and context go to the same folder. `save_bot` and `delete_bot` open the bot's dialog with the proposal
+  (`Crew.Proposal`: who proposed it; a deletion shows Delete and Keep), and the call is answered with what the user
+  did; a bot saved this way keeps the proposing session's title as its origin. The workspace file, now version 8,
+  keeps the sessions bots run and their worktrees (`session-by <place> <bot> <parent>`, `session-tree <place>
+  <folder>`). Shot `studio-bot-dialog-proposed`.

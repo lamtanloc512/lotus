@@ -134,6 +134,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.Reverted(var id, var index, var outcome) -> reverted(s, id, index, outcome);
       case AgentMessage.Send() -> send(s);
       case AgentMessage.Queue() -> queue(s);
+      case AgentMessage.Tell(var id, var text) -> tell(s, id, text);
       case AgentMessage.SteerAnswered(var id, var steer, var taken) ->
           steerAnswered(s, id, steer, taken);
       case AgentMessage.Unqueue(var id, var index) -> unqueue(s, id, index);
@@ -266,6 +267,26 @@ public final class AgentHandler implements Handler<AgentMessage> {
   }
 
   /**
+   * {@code text} told to session {@code id} as if typed and sent there: while it works it waits to
+   * steer, else it runs as the next request. Nothing happens with no folder open, no such session,
+   * or nothing to tell.
+   */
+  private static Next<Studio, Message> tell(Studio s, String id, String text) {
+    var a = s.agent();
+    var session = a.find(id);
+    var told = text.strip();
+    if (told.isEmpty() || session.isEmpty() || s.folder().root().isEmpty()) {
+      return Next.of(s);
+    }
+    if (session.get().busy()) {
+      var steers = new ArrayList<>(a.waiting().steers(id));
+      steers.add(told);
+      return release(Next.of(s.agent(a.waiting(a.waiting().steers(id, steers)))), id);
+    }
+    return run(s, id, told);
+  }
+
+  /**
    * {@code text} sent in idle session {@code id}: it is added to the transcript, the engine is
    * asked to run it in the session's mode, and the conversation it joins is written.
    */
@@ -281,7 +302,12 @@ public final class AgentHandler implements Handler<AgentMessage> {
     return Next.of(
         s.agent(a.with(sent)),
         Requests.ask(
-                new RunAgent(root.get(), before, text, before.mode()),
+                new RunAgent(
+                    s.crew().root(id, root.get()),
+                    before,
+                    text,
+                    before.mode(),
+                    s.crew().runsOn(id)),
                 r -> new AgentMessage.Started(id, r))
             .combine(keep(root, sent)));
   }
@@ -400,7 +426,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
     return Next.of(
         s.agent(a.waiting(a.waiting().sending(id, Optional.of(steer.id())))),
         Requests.ask(
-            new SteerAgent(root.get(), id, steer.id(), steer.text()),
+            new SteerAgent(s.crew().root(id, root.get()), id, steer.id(), steer.text()),
             r ->
                 new AgentMessage.SteerAnswered(
                     id, steer.id(), r.fold(taken -> taken, e -> false))));
@@ -460,7 +486,8 @@ public final class AgentHandler implements Handler<AgentMessage> {
     return Next.of(
         s.agent(a.with(going)),
         Requests.ask(
-            new AnswerAgent(root.get(), session.id(), answers, a.mode()),
+            new AnswerAgent(
+                s.crew().root(session.id(), root.get()), session.id(), answers, a.mode()),
             r -> new AgentMessage.Started(session.id(), r)));
   }
 
@@ -494,7 +521,11 @@ public final class AgentHandler implements Handler<AgentMessage> {
         s.agent(a.with(going)),
         Requests.ask(
             new AnswerAgent(
-                root.get(), session.id(), Map.of(call, true), Map.of(call, answered), a.mode()),
+                s.crew().root(session.id(), root.get()),
+                session.id(),
+                Map.of(call, true),
+                Map.of(call, answered),
+                a.mode()),
             r -> new AgentMessage.Started(session.id(), r)));
   }
 
@@ -596,7 +627,9 @@ public final class AgentHandler implements Handler<AgentMessage> {
     }
     return Next.of(
         s.agent(a.inspect(a.inspect().carried(Optional.of(Carried.reading(id))))),
-        Requests.ask(new ReadContext(root.get(), id), r -> new AgentMessage.ContextRead(id, r)));
+        Requests.ask(
+            new ReadContext(s.crew().root(id, root.get()), id),
+            r -> new AgentMessage.ContextRead(id, r)));
   }
 
   /**
@@ -813,7 +846,8 @@ public final class AgentHandler implements Handler<AgentMessage> {
     return Next.of(
         s.agent(cleared.with(going)),
         Requests.ask(
-            new AnswerAgent(root.get(), session.id(), answers, inputs, a.mode()),
+            new AnswerAgent(
+                s.crew().root(session.id(), root.get()), session.id(), answers, inputs, a.mode()),
             r -> new AgentMessage.Started(session.id(), r)));
   }
 

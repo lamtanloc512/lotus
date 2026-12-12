@@ -34,6 +34,8 @@ public final class Overview {
   /** The names of the overview's sections, the keys that fold them ({@link #key}). */
   public enum Section {
     SESSION,
+    WORKTREES,
+    BOTS,
     PLAN,
     AGENTS,
     BACKGROUND,

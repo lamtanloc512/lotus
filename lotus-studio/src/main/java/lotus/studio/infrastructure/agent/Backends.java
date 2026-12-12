@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -17,6 +18,8 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lotus.agent.AgentEvent;
 import lotus.agent.Context;
+import lotus.agent.Crew;
+import lotus.agent.CrewServer;
 import lotus.agent.Hooks;
 import lotus.agent.Lifecycle;
 import lotus.agent.McpServers;
@@ -72,6 +75,9 @@ public final class Backends implements AgentPort, AutoCloseable {
   private final Map<String, Codex> codexOf = new ConcurrentHashMap<>();
   private final Map<String, AgentSettings.Provider> ranOn = new ConcurrentHashMap<>();
   private final Set<String> told = ConcurrentHashMap.newKeySet();
+  private volatile Crew crew = Crew.NONE;
+  private final Object crewLock = new Object();
+  private CrewServer crewServer; // under crewLock
 
   /**
    * @param keys the API keys kept
@@ -119,7 +125,18 @@ public final class Backends implements AgentPort, AutoCloseable {
   @Override
   public void run(
       Path root, Session session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
-    var m = model.get();
+    run(root, session, request, mode, Optional.empty(), emit);
+  }
+
+  @Override
+  public void run(
+      Path root,
+      Session session,
+      String request,
+      Session.Mode mode,
+      Optional<Model> on,
+      Consumer<AgentEvent> emit) {
+    var m = on.orElseGet(model);
     var id = session.id();
     ranOn.put(id, m.provider());
     var out = new Outgoing(request, told(session, request), session.backend());
@@ -138,7 +155,34 @@ public final class Backends implements AgentPort, AutoCloseable {
               .ifPresentOrElse(
                   o -> o.run(root, id, out.text(), mode, m.model(), emit),
                   () -> missing(m.provider(), emit));
-      case ANTHROPIC, OPENAI -> engine.run(root, session, request, mode, emit);
+      case ANTHROPIC, OPENAI -> engine.run(root, session, request, mode, Optional.of(m), emit);
+    }
+  }
+
+  /**
+   * Gives every provider {@code crew}'s tools (ADR 0076): Studio's own agent as tools, Claude Code
+   * and Codex through the crew's MCP server on loopback, started at the first run that wants it and
+   * stopped when this port closes. Call it once, before the first run.
+   */
+  public void crew(Crew crew) {
+    this.crew = Objects.requireNonNull(crew, "crew");
+    engine.crew(crew);
+  }
+
+  /** Where session {@code session} reaches the crew over MCP, the server started if it was not. */
+  private Optional<String> crewAt(String session) {
+    if (crew == Crew.NONE) {
+      return Optional.empty();
+    }
+    synchronized (crewLock) {
+      try {
+        if (crewServer == null) {
+          crewServer = CrewServer.start(crew);
+        }
+        return Optional.of(crewServer.url(session));
+      } catch (IOException e) {
+        return Optional.empty();
+      }
     }
   }
 
@@ -163,7 +207,14 @@ public final class Backends implements AgentPort, AutoCloseable {
     var c =
         homes.computeIfAbsent(
             at, h -> found.get().at(h, () -> setup().codexEnvironment(root, trusted)));
-    var server = servers.computeIfAbsent(at, h -> new CodexServer(c));
+    var server =
+        servers.computeIfAbsent(
+            at,
+            h -> {
+              var made = new CodexServer(c);
+              made.crew(this::crewAt);
+              return made;
+            });
     serverOf.put(id, server);
     codexOf.put(id, c);
     try {
@@ -432,6 +483,12 @@ public final class Backends implements AgentPort, AutoCloseable {
     homes.values().forEach(Codex::close);
     existing(codex).ifPresent(Codex::close);
     existing(openCode).ifPresent(OpenCode::close);
+    synchronized (crewLock) {
+      if (crewServer != null) {
+        crewServer.close();
+        crewServer = null;
+      }
+    }
   }
 
   /**
@@ -548,6 +605,7 @@ public final class Backends implements AgentPort, AutoCloseable {
                 c.answerQuestions(true);
                 c.trustProjects(dir -> trust.claude(dir).isEmpty());
                 c.setup(setup().claudeSetup());
+                c.crew(this::crewAt);
                 return c;
               })
               .orElse(null);
@@ -562,6 +620,7 @@ public final class Backends implements AgentPort, AutoCloseable {
               .map(p -> {
                 var c = new Codex(p, path);
                 c.trustProjects(dir -> trust.codex(dir).isEmpty());
+                c.crew(this::crewAt);
                 return c;
               })
               .orElse(null);

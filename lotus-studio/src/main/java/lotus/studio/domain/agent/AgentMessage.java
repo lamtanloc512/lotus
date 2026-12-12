@@ -194,6 +194,18 @@ public sealed interface AgentMessage extends Message {
   record Queue() implements AgentMessage {}
 
   /**
+   * {@code text} told to session {@code session}, shown or not, as typed and sent there: into its
+   * running turn while it works, else as its next request (an agent's {@code message_session}, or
+   * the first request of a session it started).
+   */
+  record Tell(String session, String text) implements AgentMessage {
+    public Tell {
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(text, "text");
+    }
+  }
+
+  /**
    * Session {@code session}'s backend took steer {@code steer} into its running turn, or ({@code
    * taken} false) would not: then that steer and the ones sent after it wait for the turn to end,
    * in the queue.

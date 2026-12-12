@@ -187,6 +187,19 @@ public record Agent(
         panels);
   }
 
+  /**
+   * With a new session titled {@code title} in {@code m} after the others, the one shown staying
+   * shown: a session an agent started for a bot ({@code spawn_session}), whose id is {@code "s"}
+   * and {@link #made} before it.
+   */
+  public Agent opened(Session.Mode m, String title) {
+    var list = new ArrayList<>(sessions);
+    list.add(Session.start("s" + made, m).titled(title));
+    return new Agent(
+        list, current, drafts, mode, model, effort, ready, made + 1, beside, cards, flipped,
+        library, view, sidebar, right, renaming, header, inspect, waiting, panels);
+  }
+
   /** Showing session {@code id}; as is when no session has it. */
   public Agent select(String id) {
     for (int i = 0; i < sessions.size(); i++) {

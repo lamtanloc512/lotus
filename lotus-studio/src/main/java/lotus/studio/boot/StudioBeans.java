@@ -26,6 +26,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.agent.Working;
+import lotus.studio.domain.bots.BotsMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.pickers.Pickers;
 import lotus.studio.domain.theme.ThemeChoice;
@@ -36,6 +37,7 @@ import lotus.studio.infrastructure.agent.AgentPort;
 import lotus.studio.infrastructure.agent.Backends;
 import lotus.studio.infrastructure.agent.KeyFile;
 import lotus.studio.infrastructure.agent.SessionStore;
+import lotus.studio.infrastructure.bots.CrewDesk;
 import lotus.studio.infrastructure.lsp.LanguagePort;
 import lotus.studio.infrastructure.lsp.LspClients;
 import lotus.studio.infrastructure.lsp.SearchPath;
@@ -85,19 +87,22 @@ final class StudioBeans {
   /**
    * The coding agent: AgentScope for a key's services, or Claude Code, Codex or OpenCode on this
    * machine, the provider, model and how the agent works read off the settings file at each run,
-   * the keys off {@code agent.properties}. A test gives its own {@code AgentPort}, which this
-   * producer then leaves alone.
+   * the keys off {@code agent.properties}, every provider given the crew's tools (ADR 0076). A test
+   * gives its own {@code AgentPort}, which this producer then leaves alone.
    */
   @Produces
   @Singleton
-  AgentPort agent(StudioHome home, SettingsFile settings, SessionStore sessions) {
-    return new Backends(
-        new KeyFile(home.root()),
-        () -> Model.of(settings.load()),
-        () -> Working.of(settings.load()).options(),
-        SearchPath.immediate(),
-        home.root(),
-        sessions::transcript);
+  AgentPort agent(StudioHome home, SettingsFile settings, SessionStore sessions, CrewDesk crew) {
+    var made =
+        new Backends(
+            new KeyFile(home.root()),
+            () -> Model.of(settings.load()),
+            () -> Working.of(settings.load()).options(),
+            SearchPath.immediate(),
+            home.root(),
+            sessions::transcript);
+    made.crew(crew);
+    return made;
   }
 
   /** Stops the agent when the container closes, and the language servers. */
@@ -141,7 +146,9 @@ final class StudioBeans {
     loaded = loaded.agent(loaded.agent().model(model.model(), model.effort()).ready(agent.ready()));
     var home = Path.of(System.getProperty("user.home")).toAbsolutePath().normalize();
     var initial = loaded.pickers(Pickers.of(home, projects.load(loaded.settings().folder())));
-    var start = Next.<Studio, Message>of(initial, theme(initial));
+    var start =
+        Next.<Studio, Message>of(
+            initial, theme(initial).combine(Requests.send(new BotsMessage.Load())));
     for (var folder : initial.settings().folder().stream().toList()) {
       var opened = dispatcher.update(start.state(), new FilesMessage.Open(folder));
       start = Next.of(opened.state(), start.cmd().combine(opened.cmd()));

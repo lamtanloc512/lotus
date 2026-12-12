@@ -46,6 +46,7 @@ public final class RunPerformer implements Performer<RunAgent> {
         request.session(),
         request.request(),
         request.mode(),
+        request.on(),
         event ->
             events.fire(new AgentMessage.Event(request.session().id(), event, clock.millis())));
     return null;

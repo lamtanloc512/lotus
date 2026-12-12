@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -13,6 +14,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import lotus.agent.AgentEvent;
 import lotus.agent.Context;
+import lotus.agent.Crew;
 import lotus.agent.Hooks;
 import lotus.agent.Lifecycle;
 import lotus.agent.McpServers;
@@ -48,6 +50,7 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
   private final Map<Key, List<String>> problems = new HashMap<>();
   private final Map<Key, Agents> agents = new HashMap<>();
   private final Map<String, Agents> ranOn = new ConcurrentHashMap<>();
+  private volatile Crew crew = Crew.NONE;
 
   /** A folder, the model run in it, the key it sends and how it works: one agent each. */
   private record Key(Path root, Model model, String secret, AgentOptions options) {
@@ -122,15 +125,29 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
 
   @Override
   public boolean ready() {
-    var m = model.get();
+    return ready(model.get());
+  }
+
+  private boolean ready(Model m) {
     return m.chosen() && engineRuns(m.provider()) && !usedKey(m).isEmpty();
   }
 
   @Override
   public void run(
       Path root, Session session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
-    var m = model.get();
-    if (!ready()) {
+    run(root, session, request, mode, Optional.empty(), emit);
+  }
+
+  @Override
+  public void run(
+      Path root,
+      Session session,
+      String request,
+      Session.Mode mode,
+      Optional<Model> on,
+      Consumer<AgentEvent> emit) {
+    var m = on.orElseGet(model);
+    if (!ready(m)) {
       emit.accept(
           new AgentEvent.Finished(
               m.chosen()
@@ -141,15 +158,23 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
               false));
       return;
     }
-    var a = agent(root);
+    var a = agent(root, m);
     ranOn.put(session.id(), a);
-    var said = said(root);
+    var said = said(root, m);
     if (!said.isEmpty()) {
       emit.accept(
           new AgentEvent.Note(
               "Some of your agent settings could not be used: " + String.join("; ", said)));
     }
     a.run(session.id(), key(root, session.id()), request, replay(session, request), mode, emit);
+  }
+
+  /**
+   * Gives each agent made from now on {@code crew}'s tools ({@link Agents#crew}), so its sessions
+   * start sessions run by the user's bots (ADR 0076).
+   */
+  public void crew(Crew crew) {
+    this.crew = Objects.requireNonNull(crew, "crew");
   }
 
   @Override
@@ -265,8 +290,12 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
    * that pauses to ask is answered by the agent that asked, whatever the settings say by then (the
    * agent each session last ran on is remembered).
    */
-  private synchronized Agents agent(Path root) {
-    var m = model.get();
+  private Agents agent(Path root) {
+    return agent(root, model.get());
+  }
+
+  /** As above, on {@code m}. */
+  private synchronized Agents agent(Path root, Model m) {
     return agents.computeIfAbsent(
         key(root, m),
         k -> {
@@ -288,6 +317,9 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
           made.hooks(hooked.afterEdit());
           made.lifecycle(hooked.lifecycle());
           made.transcripts(transcripts);
+          if (crew != Crew.NONE) {
+            made.crew(crew);
+          }
           var read = mcp.apply(k.root());
           var all = new ArrayList<>(hooked.problems());
           all.addAll(read.problems());
@@ -302,8 +334,8 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
   }
 
   /** What the agent on {@code root} could not use, said once: empty after the first ask. */
-  private synchronized List<String> said(Path root) {
-    var out = problems.remove(key(root, model.get()));
+  private synchronized List<String> said(Path root, Model m) {
+    var out = problems.remove(key(root, m));
     return out == null ? List.of() : out;
   }
 

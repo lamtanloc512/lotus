@@ -86,3 +86,26 @@ tool của riêng chúng và chỉ nhận tool khác từ các MCP server đư�
 - Các tool crew thêm bốn schema vào mỗi request của agent có crew, và Codex chạy chúng không hỏi.
 - Chưa làm: kết quả của session con không tự đẩy về cho bên gọi (bên gọi hỏi bằng `session_status`); không giới hạn
   số session một agent khởi tạo.
+- Ở Lotus Studio, các bot là cùng những giá trị đó (`domain.bots.Bots`, luật trong `BotsLawsTest`) với cùng định dạng,
+  giữ trong `~/.lotus-studio/bots.txt` (`infrastructure.bots.BotFile`); khi Studio chưa có danh sách riêng thì nó đọc
+  danh sách của Lotuspad, và một danh sách không đọc được thì không bao giờ bị ghi đè. Menu Bots ở sidebar của Agent
+  view liệt kê chúng, mỗi bot kèm model và effort, rồi New Bot…; bấm vào thì mở `ui.bots.BotDialog` (tên, dùng để
+  làm gì, hướng dẫn, các ô chọn provider, model, effort và mode, công tắc worktree; Delete hỏi trước), trạng thái của
+  nó là `domain.bots.Crew` (luật trong `CrewLawsTest`); bot mới chạy trên model đang dùng. Ảnh `studio-bot-dialog`.
+  Mục Bots của overview (`ui.bots.BotRows`) hiện mỗi bot trên một thẻ riêng với công tắc tắt nó cho phiên đang xem
+  và các ô chọn cho nó model hay effort khác chỉ trong phiên đó, ↶ trả lại thiết lập của chính nó; file workspace, nay
+  là version 7, giữ chúng (`session-bot <place> <bot> <off> <effort|-> <model|->`, `Snapshot.bots`) và mang chúng trở
+  lại cùng cửa sổ (`BotsMessage.Overrides`). Ảnh `studio-agent-view-overview-bots`.
+- Crew của Studio: `infrastructure.bots.CrewDesk` là `Crew` mà mọi provider nhận (`Backends.crew`: agent riêng của
+  Studio dùng nó như tool, Claude Code và Codex qua `CrewServer`, khởi động ở lần chạy đầu cần nó). Mỗi lời gọi được
+  bắn vào inbox thành `BotsMessage.Asked` với một số riêng (`domain.bots.CrewCall`) và chờ `AnswerCrew` mang số đó:
+  hai phút, hoặc nửa giờ với một đề xuất; lời gọi không được trả lời kịp thì được báo như vậy. `BotsHandler` trả lời
+  qua `domain.bots.CrewRules` thuần (luật trong `CrewRulesLawsTest`). `spawn_session` mở phiên trong một tab riêng
+  cạnh phiên đang xem (`Agent.opened`), nằm dưới phiên cha ở sidebar, và gửi cho nó hướng dẫn của bot cùng nhiệm vụ
+  (`AgentMessage.Tell`); phiên của bot worktree chờ worktree của nó (`MakeWorktree`, `BotsMessage.TreeMade`) rồi làm
+  việc ở đó. Phiên do bot chạy thì chạy trên bot đó như phiên cha đang có nó và trong worktree của nó (`Crew.runsOn`,
+  `Crew.root`, `RunAgent.on`, `AgentPort.run` có model); câu trả lời, steer và context của nó cũng đi tới cùng thư mục
+  đó. `save_bot` và `delete_bot` mở hộp thoại bot kèm đề xuất (`Crew.Proposal`: ai đề xuất; đề xuất xoá thì hiện
+  Delete và Keep), và lời gọi được trả lời bằng việc người dùng đã làm; bot lưu theo cách này giữ tiêu đề phiên đã đề
+  xuất nó làm nguồn gốc. File workspace, nay là version 8, giữ các phiên do bot chạy và worktree của chúng (`session-by
+  <place> <bot> <parent>`, `session-tree <place> <folder>`). Ảnh `studio-bot-dialog-proposed`.
