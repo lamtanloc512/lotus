@@ -14,6 +14,9 @@ import lotus.studio.domain.agent.History;
 import lotus.studio.domain.agent.SessionAge;
 import lotus.studio.domain.agent.SessionRows;
 import lotus.studio.domain.agent.SidebarMessage;
+import lotus.studio.domain.ai.Access;
+import lotus.studio.domain.bots.Bots;
+import lotus.studio.domain.bots.BotsMessage;
 import lotus.studio.domain.files.Panel;
 import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.menus.ContextMenu;
@@ -21,9 +24,9 @@ import lotus.studio.domain.menus.MenuMessage;
 
 /**
  * The menus of the Agent view's sidebar (ADR 0124): a session row's (Rename or Open, Pin, Copy
- * Session ID, Delete with an alert), the filter menu, and the Bots place's; and History, beside the
- * session tabs of the Editor view's agent panel. Picking a row closes the menu ({@link
- * MenuMessage.Pick}). Pure view.
+ * Session ID, Delete with an alert), the filter menu, and the Bots place's (the bots, then New
+ * Bot); and History, beside the session tabs of the Editor view's agent panel. Picking a row closes
+ * the menu ({@link MenuMessage.Pick}). Pure view.
  */
 public final class SidebarMenus {
 
@@ -119,9 +122,32 @@ public final class SidebarMenus {
     };
   }
 
-  /** The Bots menu: New Bot, which waits for the bots to be built. */
-  public static List<MenuEntry<Message>> bots() {
-    return List.of(item("New Bot…", new MenuMessage.Close()).icon(Icons.PLUS).enabled(false));
+  /**
+   * The Bots menu (ADR 0076): each bot with what it runs on, a press opening it in its dialog (a
+   * sparkle on one an agent proposed), then New Bot….
+   */
+  public static List<MenuEntry<Message>> bots(Studio s) {
+    var out = new ArrayList<MenuEntry<Message>>();
+    var bots = s.crew().state().bots();
+    if (!bots.isEmpty()) {
+      out.add(MenuEntry.header("Bots"));
+      for (var b : bots) {
+        out.add(
+            item(b.name(), new BotsMessage.Open(b.id()))
+                .icon(b.origin().isEmpty() ? Icons.BOT : Icons.SPARKLES)
+                .detail(runsOn(b)));
+      }
+      out.add(MenuEntry.separator());
+    }
+    out.add(item("New Bot…", new BotsMessage.New()).icon(Icons.PLUS));
+    return out;
+  }
+
+  /** What bot {@code b} runs on: its model, else its provider, and its effort. */
+  public static String runsOn(Bots.Bot b) {
+    return (b.model().isBlank() ? Access.name(b.provider()) : b.model())
+        + " · "
+        + AgentView.effortLabel(b.effort());
   }
 
   private static MenuEntry.Item<Message> item(String label, Message message) {

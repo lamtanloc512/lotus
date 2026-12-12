@@ -28,6 +28,7 @@ import lotus.studio.ui.agent.AgentSidebarView;
 import lotus.studio.ui.agent.AgentView;
 import lotus.studio.ui.agent.CarriedView;
 import lotus.studio.ui.agent.OverviewView;
+import lotus.studio.ui.bots.BotDialog;
 import lotus.studio.ui.commands.PaletteView;
 import lotus.studio.ui.common.ActivityBar;
 import lotus.studio.ui.editor.EditorBars;
@@ -187,6 +188,7 @@ public final class StudioView {
     AgentView.renameLayer(s, k).ifPresent(l -> layers.add(l.key("rename-session")));
     CarriedView.layer(s, k).ifPresent(l -> layers.add(l.key("carried")));
     SetupForm.layer(s, k).ifPresent(l -> layers.add(l.key("setup")));
+    BotDialog.layer(s, k).ifPresent(l -> layers.add(l.key("bot-dialog")));
     PickerView.layer(s, k).ifPresent(l -> layers.add(l.key("picker")));
     ExtensionsView.layer(s, k).ifPresent(l -> layers.add(l.key("extensions")));
     EncodingPickerView.layer(s, k).ifPresent(l -> layers.add(l.key("encoding")));

@@ -89,3 +89,10 @@ tools and take others only from MCP servers they are told about.
 - The crew tools add four schemas to each request of a crewed agent, and Codex runs them without asking.
 - Not done: a spawned session's result is not pushed to the caller (it asks with `session_status`); there is no limit
   on how many sessions an agent starts.
+- In Lotus Studio the bots are the same values (`domain.bots.Bots`, laws in `BotsLawsTest`) in the same format, kept
+  in `~/.lotus-studio/bots.txt` (`infrastructure.bots.BotFile`); while Studio has no list of its own it reads
+  Lotuspad's, and a list that does not read is never written over. The Agent view sidebar's Bots menu lists them,
+  each with its model and effort, and New Bot…; a press opens `ui.bots.BotDialog` (name, what it is for,
+  instructions, selects for provider, model, effort and mode, the worktree switch; Delete asks first), whose state is
+  `domain.bots.Crew` (laws in `CrewLawsTest`); a new bot runs on the model in use. Shot `studio-bot-dialog`. The
+  overview's Bots section, the crew tools and proposals are not in Studio yet.

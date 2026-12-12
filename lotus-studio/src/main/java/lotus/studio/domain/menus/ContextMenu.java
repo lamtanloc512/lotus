@@ -76,6 +76,22 @@ public record ContextMenu(Anchor at, Target target) {
   /** The Agent view sidebar's Bots place: the bots, then New Bot. */
   public record SidebarBots() implements Target {}
 
+  /** The choices of one of the bot dialog's selects (ADR 0076). */
+  public record BotChoice(Field field) implements Target {
+
+    /** Which select. */
+    public enum Field {
+      PROVIDER,
+      MODEL,
+      EFFORT,
+      MODE
+    }
+
+    public BotChoice {
+      Objects.requireNonNull(field, "field");
+    }
+  }
+
   /** The choices of the setting kept under {@code key}, from its row on the Settings page. */
   public record SettingChoice(String key) implements Target {
     public SettingChoice {

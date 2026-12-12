@@ -86,3 +86,10 @@ tool của riêng chúng và chỉ nhận tool khác từ các MCP server đư�
 - Các tool crew thêm bốn schema vào mỗi request của agent có crew, và Codex chạy chúng không hỏi.
 - Chưa làm: kết quả của session con không tự đẩy về cho bên gọi (bên gọi hỏi bằng `session_status`); không giới hạn
   số session một agent khởi tạo.
+- Ở Lotus Studio, các bot là cùng những giá trị đó (`domain.bots.Bots`, luật trong `BotsLawsTest`) với cùng định dạng,
+  giữ trong `~/.lotus-studio/bots.txt` (`infrastructure.bots.BotFile`); khi Studio chưa có danh sách riêng thì nó đọc
+  danh sách của Lotuspad, và một danh sách không đọc được thì không bao giờ bị ghi đè. Menu Bots ở sidebar của Agent
+  view liệt kê chúng, mỗi bot kèm model và effort, rồi New Bot…; bấm vào thì mở `ui.bots.BotDialog` (tên, dùng để
+  làm gì, hướng dẫn, các ô chọn provider, model, effort và mode, công tắc worktree; Delete hỏi trước), trạng thái của
+  nó là `domain.bots.Crew` (luật trong `CrewLawsTest`); bot mới chạy trên model đang dùng. Ảnh `studio-bot-dialog`.
+  Mục Bots của overview, các tool crew và đề xuất bot chưa có trong Studio.

@@ -165,6 +165,10 @@ Mục Worktrees của overview (ADR 0124): các bản checkout của repository 
 bản của chính nó trước, mỗi bản kèm nhánh, vị trí và số file đã đổi ở đó; bấm vào một bản khác thì
 mở nó (`domain.agent.SessionTrees`, danh sách của git giữ trong `Pickers.checkouts`).
 
+Các bot (ADR 0076): menu Bots ở sidebar của Agent view liệt kê chúng và New Bot…; hộp thoại tạo, sửa và xoá một bot,
+giữ trong `~/.lotus-studio/bots.txt` (`domain.bots`, `BotFile`). Ảnh: `studio-bot-dialog`.
+
 Còn lại: các lệnh palette cần phần việc riêng (Close File Preview,
-khi Agent view đã hiện file cạnh khung chat), và mục Bots của overview.
+khi Agent view đã hiện file cạnh khung chat), mục Bots của overview (thiết lập riêng của mỗi session), và các tool
+crew khởi tạo session bằng một bot.
 

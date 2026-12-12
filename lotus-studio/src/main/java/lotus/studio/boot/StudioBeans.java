@@ -26,6 +26,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.agent.Working;
+import lotus.studio.domain.bots.BotsMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.pickers.Pickers;
 import lotus.studio.domain.theme.ThemeChoice;
@@ -141,7 +142,9 @@ final class StudioBeans {
     loaded = loaded.agent(loaded.agent().model(model.model(), model.effort()).ready(agent.ready()));
     var home = Path.of(System.getProperty("user.home")).toAbsolutePath().normalize();
     var initial = loaded.pickers(Pickers.of(home, projects.load(loaded.settings().folder())));
-    var start = Next.<Studio, Message>of(initial, theme(initial));
+    var start =
+        Next.<Studio, Message>of(
+            initial, theme(initial).combine(Requests.send(new BotsMessage.Load())));
     for (var folder : initial.settings().folder().stream().toList()) {
       var opened = dispatcher.update(start.state(), new FilesMessage.Open(folder));
       start = Next.of(opened.state(), start.cmd().combine(opened.cmd()));

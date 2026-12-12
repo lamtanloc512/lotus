@@ -10,6 +10,7 @@ import lotus.kit.Look;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.studio.domain.agent.Agent;
+import lotus.studio.domain.bots.Crew;
 import lotus.studio.domain.commands.Commands;
 import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.encoding.EncodingPicker;
@@ -79,6 +80,7 @@ import lotus.studio.domain.workspace.Workbench;
  * @param setup Skills &amp; MCP: what the setup store holds for the open folder, the switches, and
  *     the MCP server being added or edited
  * @param inline Inline Assist under way in the shown file, while it is
+ * @param crew the bots, each session's overrides, and the bot the dialog edits (ADR 0076)
  */
 public record Studio(
     Settings settings,
@@ -113,7 +115,8 @@ public record Studio(
     Agent agent,
     Optional<Review> review,
     Setup setup,
-    Optional<InlineAssist> inline) {
+    Optional<InlineAssist> inline,
+    Crew crew) {
 
   public Studio {
     Objects.requireNonNull(settings, "settings");
@@ -147,6 +150,7 @@ public record Studio(
     Objects.requireNonNull(review, "review");
     Objects.requireNonNull(setup, "setup");
     Objects.requireNonNull(inline, "inline");
+    Objects.requireNonNull(crew, "crew");
   }
 
   /** The state at launch, with the keys of {@code platform}. */
@@ -184,7 +188,8 @@ public record Studio(
         Agent.starting("", Session.Mode.ASK),
         Optional.empty(),
         Setup.NONE,
-        Optional.empty());
+        Optional.empty(),
+        Crew.NONE);
   }
 
   /**
@@ -263,7 +268,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio imported(Optional<Look> l) {
@@ -300,7 +306,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio picker(Optional<Picker> p) {
@@ -337,7 +344,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio notice(String n) {
@@ -374,7 +382,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio editors(Editors e) {
@@ -411,7 +420,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio folder(Folder f) {
@@ -448,7 +458,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio commands(Commands c) {
@@ -485,7 +496,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio quickOpen(QuickOpen q) {
@@ -522,7 +534,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio encoding(Optional<EncodingPicker> p) {
@@ -559,7 +572,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio terminals(Terminals t) {
@@ -596,7 +610,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio tasks(Tasks t) {
@@ -633,7 +648,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio find(Finding f) {
@@ -670,7 +686,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio settingsPage(Optional<SettingsPage> p) {
@@ -707,7 +724,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio workbench(Workbench w) {
@@ -744,7 +762,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio git(GitState g) {
@@ -781,7 +800,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio lsp(LspState l) {
@@ -818,7 +838,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio preview(Preview p) {
@@ -855,7 +876,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio extensions(Optional<ExtensionsPanel> x) {
@@ -892,7 +914,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   /**
@@ -935,7 +958,8 @@ public record Studio(
             agent,
             review,
             setup,
-            inline);
+            inline,
+            crew);
   }
 
   public Studio sidebar(boolean shown) {
@@ -972,7 +996,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio project(Layer p) {
@@ -1011,7 +1036,8 @@ public record Studio(
             agent,
             review,
             setup,
-            inline);
+            inline,
+            crew);
   }
 
   public Studio menu(Optional<ContextMenu> x) {
@@ -1048,7 +1074,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio goToLine(Optional<String> x) {
@@ -1085,7 +1112,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio tabSyntax(Optional<SyntaxTheme> x) {
@@ -1122,7 +1150,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio outlinePage(OutlinePage x) {
@@ -1159,7 +1188,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio history(Optional<FileHistory> x) {
@@ -1196,7 +1226,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio toasts(Toasts t) {
@@ -1233,7 +1264,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio pickers(Pickers x) {
@@ -1270,7 +1302,8 @@ public record Studio(
         agent,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   public Studio agent(Agent a) {
@@ -1307,7 +1340,8 @@ public record Studio(
         a,
         review,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   /** One session's changes under review, or none. */
@@ -1345,7 +1379,8 @@ public record Studio(
         agent,
         r,
         setup,
-        inline);
+        inline,
+        crew);
   }
 
   /** Skills &amp; MCP: what the store holds for the open folder, the switches and the dialog. */
@@ -1383,7 +1418,8 @@ public record Studio(
         agent,
         review,
         x,
-        inline);
+        inline,
+        crew);
   }
 
   /**
@@ -1429,6 +1465,46 @@ public record Studio(
         agent,
         review,
         setup,
-        x);
+        x,
+        crew);
+  }
+
+  /** With the bots {@code c} (ADR 0076). */
+  public Studio crew(Crew c) {
+    return new Studio(
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        find,
+        notice,
+        settingsPage,
+        workbench,
+        git,
+        lsp,
+        preview,
+        extensions,
+        sidebar,
+        sidebarWidth,
+        project,
+        menu,
+        goToLine,
+        tabSyntax,
+        outlinePage,
+        history,
+        toasts,
+        pickers,
+        agent,
+        review,
+        setup,
+        inline,
+        c);
   }
 }

@@ -33,6 +33,7 @@ import lotus.studio.domain.setup.SetupMessage;
 import lotus.studio.ui.agent.AgentView;
 import lotus.studio.ui.agent.SessionHeaderView;
 import lotus.studio.ui.agent.SidebarMenus;
+import lotus.studio.ui.bots.BotDialog;
 
 /**
  * The right-click menu open over the window, as a layer: the editor's text menu (four groups in a
@@ -68,7 +69,8 @@ public final class MenuView {
       case ContextMenu.Header h -> List.of();
       case ContextMenu.SidebarRow r -> SidebarMenus.row(s, r);
       case ContextMenu.SidebarFilter f -> SidebarMenus.filter(s);
-      case ContextMenu.SidebarBots b -> SidebarMenus.bots();
+      case ContextMenu.SidebarBots b -> SidebarMenus.bots(s);
+      case ContextMenu.BotChoice(var field) -> BotDialog.choices(s, field);
       case ContextMenu.History h -> SidebarMenus.history(s, ZoneId.systemDefault());
       case ContextMenu.SettingChoice(var key) -> choices(s, key);
     };

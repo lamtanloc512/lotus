@@ -1818,7 +1818,7 @@ public final class AgentView {
   }
 
   /** What the effort chip calls {@code e}, in a word. */
-  static String effortLabel(AgentSettings.Effort e) {
+  public static String effortLabel(AgentSettings.Effort e) {
     return e == AgentSettings.Effort.EXTRA ? "X-High" : e.label();
   }
 

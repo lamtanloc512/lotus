@@ -170,6 +170,10 @@ The overview's Worktrees (ADR 0124): the checkouts of the repository the session
 first, each with its branch, where it is and the files changed there; a press opens another
 (`domain.agent.SessionTrees`, git's list kept in `Pickers.checkouts`).
 
+The bots (ADR 0076): the Bots menu in the Agent view's sidebar lists them and New Bot…; the dialog makes, edits and
+deletes one, kept in `~/.lotus-studio/bots.txt` (`domain.bots`, `BotFile`). Shot: `studio-bot-dialog`.
+
 Left: the palette commands that need work of their own (Close File Preview,
-once the Agent view shows files beside the chat), and the overview's Bots section.
+once the Agent view shows files beside the chat), the overview's Bots section (each session's overrides), and the
+crew tools that start sessions with a bot.
 

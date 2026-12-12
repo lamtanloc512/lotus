@@ -57,6 +57,8 @@ import lotus.studio.domain.agent.Overview;
 import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.ai.Access;
 import lotus.studio.domain.ai.AiMessage;
+import lotus.studio.domain.bots.Bots;
+import lotus.studio.domain.bots.BotsMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.editor.Tab;
@@ -374,6 +376,26 @@ class StudioShotsTest {
       app.send(new AgentMessage.Flip(Overview.key("s1", Overview.Section.SESSION))).settle();
       app.advance(Duration.ofSeconds(1)).frame().settle();
       write(out, "studio-agent-view-overview-full", app, text);
+      app.send(
+              new BotsMessage.Read(
+                  Result.ok(
+                      List.of(
+                          new Bots.Bot(
+                              "reviewer",
+                              "Reviewer",
+                              "Reads a diff and points out mistakes",
+                              "Read the diff.\nSay each problem with its path:line.",
+                              AgentSettings.Provider.ANTHROPIC,
+                              "",
+                              "claude-opus-5-5",
+                              AgentSettings.Effort.HIGH,
+                              Session.Mode.PLAN,
+                              true)))))
+          .settle();
+      app.send(new BotsMessage.Open("reviewer")).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-bot-dialog", app, text);
+      app.send(new BotsMessage.Discard()).settle();
       app.send(new AgentMessage.Flip(Overview.key("s1", Overview.Section.SESSION))).settle();
       app.send(new AgentMessage.Rename("s1")).settle();
       app.advance(Duration.ofSeconds(1)).frame().settle();
