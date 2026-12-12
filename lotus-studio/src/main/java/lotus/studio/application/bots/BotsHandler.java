@@ -18,8 +18,9 @@ import lotus.studio.domain.bots.Crew;
 /**
  * Answers {@link BotsMessage} (ADR 0076): reads the bots at launch, opens the dialog on a new bot
  * (on the model in use) or on one in the list, changes its fields, and keeps the list when a bot is
- * saved or deleted. A list that could not be read is never written over: its bots change in memory
- * alone, and a notification says why.
+ * saved or deleted, and changes a session's own bots (kept with the window, not in the list). A
+ * list that could not be read is never written over: its bots change in memory alone, and a
+ * notification says why.
  */
 @Singleton
 public final class BotsHandler implements Handler<BotsMessage> {
@@ -54,6 +55,19 @@ public final class BotsHandler implements Handler<BotsMessage> {
       case BotsMessage.Discard() -> Next.of(s.crew(c.editing(Optional.empty())));
       case BotsMessage.Save() -> c.saved().map(next -> kept(s, next)).orElseGet(() -> Next.of(s));
       case BotsMessage.Delete(var id) -> kept(s, c.deleted(id));
+      case BotsMessage.Toggle(var session, var bot) -> {
+        var o = c.state().override(session, bot);
+        yield Next.of(s.crew(c.state(c.state().override(session, bot, o.off(!o.off())))));
+      }
+      case BotsMessage.Change(var session, var bot, var o) ->
+          Next.of(s.crew(c.state(c.state().override(session, bot, o))));
+      case BotsMessage.Overrides(var kept) -> {
+        var state = c.state();
+        for (var e : kept.entrySet()) {
+          state = state.overrides(e.getKey(), e.getValue());
+        }
+        yield Next.of(s.crew(c.state(state)));
+      }
       case BotsMessage.Kept(var kept) ->
           kept.fold(
               ok -> Next.of(s),

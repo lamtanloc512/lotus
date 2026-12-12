@@ -91,7 +91,8 @@ public final class WorkspaceRules {
         agent.current(),
         agent.drafts(),
         pins(s),
-        new Snapshot.Searched(search.query(), search.include(), search.exclude()));
+        new Snapshot.Searched(search.query(), search.include(), search.exclude()),
+        s.crew().state().overrides());
   }
 
   /**

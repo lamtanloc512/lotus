@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
@@ -11,6 +13,7 @@ import lotus.api.Result;
 import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.bots.Bots;
 import lotus.studio.domain.bots.BotsMessage;
 import lotus.studio.domain.settings.Settings;
 import org.junit.jupiter.api.Test;
@@ -83,5 +86,22 @@ class BotsHandlerTest {
     assertThat(shut.state().crew().editing()).isEmpty();
     assertThat(shut.state().crew().state().bots()).isEmpty();
     assertThat(asked(shut)).isEmpty();
+  }
+
+  @Test
+  void aSessionTurnsABotOffOrGivesItAnotherModelAndTheWindowBringsThatBack() {
+    var s = handler.update(read(start()), new BotsMessage.New()).state();
+    s = handler.update(s, new BotsMessage.Save()).state();
+    var bot = s.crew().state().bots().getFirst().id();
+    var off = handler.update(s, new BotsMessage.Toggle("s1", bot));
+    assertThat(off.state().crew().state().usable("s1")).isEmpty();
+    assertThat(off.state().crew().state().usable("s2")).hasSize(1);
+    assertThat(asked(off)).isEmpty();
+    var mine = Bots.Override.NONE.model(Optional.of("gpt-5"));
+    var changed = handler.update(s, new BotsMessage.Change("s1", bot, mine)).state();
+    assertThat(changed.crew().state().usable("s1").getFirst().model()).isEqualTo("gpt-5");
+    var back =
+        handler.update(s, new BotsMessage.Overrides(Map.of("s1", Map.of(bot, mine)))).state();
+    assertThat(back.crew().state().override("s1", bot)).isEqualTo(mine);
   }
 }

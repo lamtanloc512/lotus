@@ -35,6 +35,7 @@ public final class Overview {
   public enum Section {
     SESSION,
     WORKTREES,
+    BOTS,
     PLAN,
     AGENTS,
     BACKGROUND,

@@ -95,4 +95,8 @@ tools and take others only from MCP servers they are told about.
   each with its model and effort, and New Bot…; a press opens `ui.bots.BotDialog` (name, what it is for,
   instructions, selects for provider, model, effort and mode, the worktree switch; Delete asks first), whose state is
   `domain.bots.Crew` (laws in `CrewLawsTest`); a new bot runs on the model in use. Shot `studio-bot-dialog`. The
-  overview's Bots section, the crew tools and proposals are not in Studio yet.
+  overview's Bots section (`ui.bots.BotRows`) shows each bot on a card with a switch that turns it off for the shown
+  session and selects that give it another model or effort there alone, ↶ giving it its own again; the workspace file,
+  now version 7, keeps them (`session-bot <place> <bot> <off> <effort|-> <model|->`, `Snapshot.bots`) and brings
+  them back with the window (`BotsMessage.Overrides`). Shot `studio-agent-view-overview-bots`. The crew tools and
+  proposals are not in Studio yet.

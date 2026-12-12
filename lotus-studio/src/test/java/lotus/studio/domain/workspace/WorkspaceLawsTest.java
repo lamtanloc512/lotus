@@ -8,12 +8,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import lotus.agent.scope.AgentSettings;
 import lotus.api.Axis;
 import lotus.api.Platform;
 import lotus.api.Result;
 import lotus.api.Rope;
 import lotus.api.Viewport;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.bots.Bots;
 import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.OnDisk;
@@ -94,7 +96,74 @@ class WorkspaceLawsTest {
                 .as((sessions, shown, drafts) -> sessions(w, sessions, shown, drafts)))
         .flatMap(w ->
             Combinators.combine(asked(), asked(), asked())
-                .as((q, in, out) -> searched(w, new Snapshot.Searched(q, in, out))));
+                .as((q, in, out) -> searched(w, new Snapshot.Searched(q, in, out))))
+        .flatMap(w -> overrides().list().ofMaxSize(4).map(o -> botted(w, o)));
+  }
+
+  /** A bot as a session may have it: off or on, with or without its own model and effort. */
+  private static Arbitrary<Bots.Override> overrides() {
+    return Combinators.combine(
+            Arbitraries.of(true, false),
+            Arbitraries.of("", "gpt-5", "a b\\c").optional(),
+            Arbitraries.of(AgentSettings.Effort.class).optional())
+        .as(Bots.Override::new);
+  }
+
+  /**
+   * {@code w} with its sessions, in turn, given bots {@code r1}, {@code r2}… by the list's order.
+   */
+  private static Snapshot botted(Snapshot w, List<Bots.Override> list) {
+    var bots = new HashMap<String, Map<String, Bots.Override>>();
+    for (int i = 0; i < list.size() && i < w.sessions().size(); i++) {
+      bots.put(w.sessions().get(i), Map.of("r" + i, list.get(i), "critic", Bots.Override.NONE));
+    }
+    return new Snapshot(
+        w.tabs(),
+        w.shown(),
+        w.unfolded(),
+        w.terminal(),
+        w.height(),
+        w.search(),
+        w.panes(),
+        w.shells(),
+        w.shell(),
+        w.sidebar(),
+        w.agent(),
+        w.sessions(),
+        w.session(),
+        w.drafts(),
+        w.pins(),
+        w.asked(),
+        bots);
+  }
+
+  /**
+   * A workspace file of version 6, written before each session's bots were kept, still reads, with
+   * none; a bot's line is not read in it.
+   */
+  @Example
+  void aFileOfVersionSixStillReadsAndKnowsNoSessionsBots() {
+    var w = Snapshot.decode(Snapshot.HEADER_6 + "\nsession s1\nsession-shown 0\n");
+    assertThat(
+            w.fold(Snapshot::bots, e -> Map.<String, Map<String, Bots.Override>>of("x", Map.of())))
+        .isEmpty();
+    assertThat(
+            Snapshot.decode(
+                    Snapshot.HEADER_6 + "\nsession s1\nsession-shown 0\nsession-bot 0 r 1 - -\n")
+                .isOk())
+        .isFalse();
+    var kept =
+        Snapshot.decode(
+                Snapshot.HEADER + "\nsession s1\nsession-shown 0\nsession-bot 0 r 1 HIGH -\n")
+            .fold(Snapshot::bots, e -> Map.<String, Map<String, Bots.Override>>of());
+    assertThat(kept)
+        .isEqualTo(
+            Map.of(
+                "s1",
+                Map.of(
+                    "r",
+                    new Bots.Override(
+                        true, Optional.empty(), Optional.of(AgentSettings.Effort.HIGH)))));
   }
 
   /** What a search field may hold: globs, spaces at either end, backslashes, line breaks. */

@@ -396,6 +396,24 @@ class StudioShotsTest {
       app.advance(Duration.ofSeconds(1)).frame().settle();
       write(out, "studio-bot-dialog", app, text);
       app.send(new BotsMessage.Discard()).settle();
+      app.send(
+              new BotsMessage.Change(
+                  "s1", "reviewer", Bots.Override.NONE.model(Optional.of("claude-sonnet-5-5"))))
+          .settle();
+      var folded =
+          List.of(
+              Overview.Section.AGENTS,
+              Overview.Section.BACKGROUND,
+              Overview.Section.CUSTOMIZE,
+              Overview.Section.COMMANDS);
+      for (var section : folded) {
+        app.send(new AgentMessage.Flip(Overview.key("s1", section))).settle();
+      }
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-view-overview-bots", app, text);
+      for (var section : folded) {
+        app.send(new AgentMessage.Flip(Overview.key("s1", section))).settle();
+      }
       app.send(new AgentMessage.Flip(Overview.key("s1", Overview.Section.SESSION))).settle();
       app.send(new AgentMessage.Rename("s1")).settle();
       app.advance(Duration.ofSeconds(1)).frame().settle();

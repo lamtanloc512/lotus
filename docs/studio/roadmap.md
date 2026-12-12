@@ -171,9 +171,10 @@ first, each with its branch, where it is and the files changed there; a press op
 (`domain.agent.SessionTrees`, git's list kept in `Pickers.checkouts`).
 
 The bots (ADR 0076): the Bots menu in the Agent view's sidebar lists them and New Bot…; the dialog makes, edits and
-deletes one, kept in `~/.lotus-studio/bots.txt` (`domain.bots`, `BotFile`). Shot: `studio-bot-dialog`.
+deletes one, kept in `~/.lotus-studio/bots.txt` (`domain.bots`, `BotFile`). Shot: `studio-bot-dialog`. The overview's
+Bots section turns a bot off for a session or gives it another model or effort there, kept in the workspace file
+(version 7). Shot: `studio-agent-view-overview-bots`.
 
 Left: the palette commands that need work of their own (Close File Preview,
-once the Agent view shows files beside the chat), the overview's Bots section (each session's overrides), and the
-crew tools that start sessions with a bot.
+once the Agent view shows files beside the chat), and the crew tools that start sessions with a bot.
 

@@ -166,9 +166,10 @@ bản của chính nó trước, mỗi bản kèm nhánh, vị trí và số fil
 mở nó (`domain.agent.SessionTrees`, danh sách của git giữ trong `Pickers.checkouts`).
 
 Các bot (ADR 0076): menu Bots ở sidebar của Agent view liệt kê chúng và New Bot…; hộp thoại tạo, sửa và xoá một bot,
-giữ trong `~/.lotus-studio/bots.txt` (`domain.bots`, `BotFile`). Ảnh: `studio-bot-dialog`.
+giữ trong `~/.lotus-studio/bots.txt` (`domain.bots`, `BotFile`). Ảnh: `studio-bot-dialog`. Mục Bots của overview
+tắt một bot cho một session hoặc cho nó model hay effort khác trong session đó, giữ trong file workspace (version 7).
+Ảnh: `studio-agent-view-overview-bots`.
 
 Còn lại: các lệnh palette cần phần việc riêng (Close File Preview,
-khi Agent view đã hiện file cạnh khung chat), mục Bots của overview (thiết lập riêng của mỗi session), và các tool
-crew khởi tạo session bằng một bot.
+khi Agent view đã hiện file cạnh khung chat), và các tool crew khởi tạo session bằng một bot.
 

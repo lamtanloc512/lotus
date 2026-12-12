@@ -10,9 +10,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import lotus.agent.scope.AgentSettings;
 import lotus.api.Axis;
 import lotus.api.Result;
 import lotus.api.Viewport;
+import lotus.studio.domain.bots.Bots;
 import lotus.studio.domain.editor.Panes;
 
 /**
@@ -26,8 +28,9 @@ import lotus.studio.domain.editor.Panes;
  * <p>Laws: {@code decode(encode(w))} is {@code w}; decoding any text gives a snapshot or an error,
  * never an exception; a file of version 1, which knew no panes, and of version 2, which knew no
  * shells, and of version 3, which knew no sidebar width, and of version 4, which knew no sessions,
- * and of version 5, which knew no pins and no search asked, still read, with none; a draft kept is
- * about a session the snapshot names. Value type.
+ * and of version 5, which knew no pins and no search asked, and of version 6, which knew no bots,
+ * still read, with none; a draft kept, and a session's bots, are about a session the snapshot
+ * names. Value type.
  *
  * @param tabs the open files, left to right
  * @param shown the file shown, if any
@@ -48,6 +51,8 @@ import lotus.studio.domain.editor.Panes;
  * @param pins the sessions pinned first in the Agent view's sidebar, by their ids, which name their
  *     files; sorted, each once
  * @param asked what the Search page was asked: its query and the globs of its file filters
+ * @param bots each session's own bots (ADR 0076): by its id, then the bot's, those it turned off or
+ *     gave another model or effort; none that changes nothing
  */
 public record Snapshot(
     List<FileTab> tabs,
@@ -65,10 +70,14 @@ public record Snapshot(
     int session,
     Map<String, String> drafts,
     List<String> pins,
-    Searched asked) {
+    Searched asked,
+    Map<String, Map<String, Bots.Override>> bots) {
 
   /** The first line of a workspace file: its format and version. */
-  public static final String HEADER = "lotus-studio-workspace 6";
+  public static final String HEADER = "lotus-studio-workspace 7";
+
+  /** The first line of a workspace file written before each session's bots were kept. */
+  public static final String HEADER_6 = "lotus-studio-workspace 6";
 
   /**
    * The first line of a workspace file written before the sidebar's pins and the Search page's
@@ -107,6 +116,50 @@ public record Snapshot(
     drafts = keptDrafts(sessions, drafts);
     pins = pins.stream().sorted().distinct().toList();
     Objects.requireNonNull(asked, "asked");
+    bots = keptBots(sessions, bots);
+  }
+
+  /** A window that kept no session's bots. */
+  public Snapshot(
+      List<FileTab> tabs,
+      Optional<Path> shown,
+      Set<Path> unfolded,
+      boolean terminal,
+      float height,
+      boolean search,
+      Optional<Panes> panes,
+      List<Optional<Path>> shells,
+      int shell,
+      int sidebar,
+      boolean agent,
+      List<String> sessions,
+      int session,
+      Map<String, String> drafts,
+      List<String> pins,
+      Searched asked) {
+    this(
+        tabs, shown, unfolded, terminal, height, search, panes, shells, shell, sidebar, agent,
+        sessions, session, drafts, pins, asked, Map.of());
+  }
+
+  /** The bots of the sessions in {@code sessions} that change something, each map copied. */
+  private static Map<String, Map<String, Bots.Override>> keptBots(
+      List<String> sessions, Map<String, Map<String, Bots.Override>> bots) {
+    var out = new HashMap<String, Map<String, Bots.Override>>();
+    bots.forEach((id, mine) -> {
+      if (sessions.contains(id)) {
+        var changed = new HashMap<String, Bots.Override>();
+        mine.forEach((bot, o) -> {
+          if (!o.none()) {
+            changed.put(bot, o);
+          }
+        });
+        if (!changed.isEmpty()) {
+          out.put(id, Map.copyOf(changed));
+        }
+      }
+    });
+    return Map.copyOf(out);
   }
 
   /** A window that kept no pinned sessions and whose Search page was asked nothing. */
@@ -141,7 +194,8 @@ public record Snapshot(
         session,
         drafts,
         List.of(),
-        Searched.NONE);
+        Searched.NONE,
+        Map.of());
   }
 
   /**
@@ -295,9 +349,10 @@ public record Snapshot(
    * are any; then {@code sidebar <width>} when it was kept; then a {@code session} line per
    * session, its id escaped, and {@code session-shown <place>} when there are any, and {@code
    * session-draft <place> <text>} for each draft, its text the rest of the line; then {@code
-   * session-pin <id>} for each pinned session, its id escaped, and {@code search-query}, {@code
-   * search-include} and {@code search-exclude}, each with its text, escaped, when it is not empty.
-   * A path is the rest of its line, escaped ({@link Lines}). Pure.
+   * session-pin <id>} for each pinned session, its id escaped, then {@code session-bot <place>
+   * <bot> <off> <effort|-> <model|->} for each bot a session changed, the model escaped, and {@code
+   * search-query}, {@code search-include} and {@code search-exclude}, each with its text, escaped,
+   * when it is not empty. A path is the rest of its line, escaped ({@link Lines}). Pure.
    */
   public static String encode(Snapshot w) {
     var out = new StringBuilder(HEADER).append('\n');
@@ -361,6 +416,23 @@ public record Snapshot(
     }
     for (var pin : w.pins()) {
       out.append("session-pin ").append(Lines.escape(pin)).append('\n');
+    }
+    for (int i = 0; i < w.sessions().size(); i++) {
+      var mine = w.bots().getOrDefault(w.sessions().get(i), Map.of());
+      for (var bot : mine.keySet().stream().sorted().toList()) {
+        var o = mine.get(bot);
+        out.append("session-bot ")
+            .append(i)
+            .append(' ')
+            .append(bot)
+            .append(' ')
+            .append(o.off() ? 1 : 0)
+            .append(' ')
+            .append(o.effort().map(Enum::name).orElse("-"))
+            .append(' ')
+            .append(o.model().map(Lines::escape).orElse("-"))
+            .append('\n');
+      }
     }
     var asked = w.asked();
     if (!asked.query().isEmpty()) {
@@ -436,6 +508,7 @@ public record Snapshot(
     int session = -1;
     var drafts = new HashMap<String, String>();
     var pins = new ArrayList<String>();
+    var bots = new HashMap<String, Map<String, Bots.Override>>();
     var query = "";
     var include = "";
     var exclude = "";
@@ -566,6 +639,21 @@ public record Snapshot(
             }
             pins.add(Lines.unescape(rest));
           }
+          case "session-bot" -> {
+            var w = rest.split(" ", 5);
+            if (version < 7 || w.length != 5) {
+              return Result.err("not a session's bot: " + line);
+            }
+            var o =
+                new Bots.Override(
+                    w[2].equals("1"),
+                    w[4].equals("-") ? Optional.empty() : Optional.of(Lines.unescape(w[4])),
+                    w[3].equals("-")
+                        ? Optional.empty()
+                        : Optional.of(AgentSettings.Effort.valueOf(w[3])));
+            bots.computeIfAbsent(sessions.get(Integer.parseInt(w[0])), x -> new HashMap<>())
+                .put(w[1], o);
+          }
           case "search-query", "search-include", "search-exclude" -> {
             if (version < 6) {
               return Result.err("not a line of a workspace: " + line);
@@ -606,7 +694,8 @@ public record Snapshot(
               session,
               drafts,
               pins,
-              new Searched(query, include, exclude)));
+              new Searched(query, include, exclude),
+              bots));
     } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
       return Result.err("not a workspace file: " + e.getMessage());
     }
@@ -617,7 +706,7 @@ public record Snapshot(
    * reads.
    */
   private static String headerOf(String text) {
-    for (var header : List.of(HEADER, HEADER_5, HEADER_4, HEADER_3, HEADER_2, HEADER_1)) {
+    for (var header : List.of(HEADER, HEADER_6, HEADER_5, HEADER_4, HEADER_3, HEADER_2, HEADER_1)) {
       if (text.startsWith(header + "\n")) {
         return header;
       }

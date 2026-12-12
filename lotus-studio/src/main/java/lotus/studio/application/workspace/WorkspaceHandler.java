@@ -15,6 +15,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.SidebarMessage;
+import lotus.studio.domain.bots.BotsMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.workspace.Found;
@@ -183,8 +184,9 @@ public final class WorkspaceHandler implements Handler<WorkspaceMessage> {
                 kept.map(Snapshot::sessions).orElse(List.of()),
                 kept.map(Snapshot::session).orElse(-1),
                 kept.map(Snapshot::drafts).orElse(Map.of())))
+        .combine(Requests.send(new SidebarMessage.Pins(kept.map(Snapshot::pins).orElse(List.of()))))
         .combine(
-            Requests.send(new SidebarMessage.Pins(kept.map(Snapshot::pins).orElse(List.of()))));
+            Requests.send(new BotsMessage.Overrides(kept.map(Snapshot::bots).orElse(Map.of()))));
   }
 
   private static Next<Studio, Message> close(Studio s) {

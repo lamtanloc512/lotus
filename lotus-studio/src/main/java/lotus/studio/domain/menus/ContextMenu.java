@@ -76,6 +76,18 @@ public record ContextMenu(Anchor at, Target target) {
   /** The Agent view sidebar's Bots place: the bots, then New Bot. */
   public record SidebarBots() implements Target {}
 
+  /**
+   * The choices of bot {@code bot}'s model or effort for session {@code session} alone, from the
+   * overview's Bots section (ADR 0076).
+   */
+  public record BotHere(String session, String bot, BotChoice.Field field) implements Target {
+    public BotHere {
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(bot, "bot");
+      Objects.requireNonNull(field, "field");
+    }
+  }
+
   /** The choices of one of the bot dialog's selects (ADR 0076). */
   public record BotChoice(Field field) implements Target {
 

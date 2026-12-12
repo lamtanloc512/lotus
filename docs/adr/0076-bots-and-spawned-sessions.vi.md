@@ -92,4 +92,8 @@ tool của riêng chúng và chỉ nhận tool khác từ các MCP server đư�
   view liệt kê chúng, mỗi bot kèm model và effort, rồi New Bot…; bấm vào thì mở `ui.bots.BotDialog` (tên, dùng để
   làm gì, hướng dẫn, các ô chọn provider, model, effort và mode, công tắc worktree; Delete hỏi trước), trạng thái của
   nó là `domain.bots.Crew` (luật trong `CrewLawsTest`); bot mới chạy trên model đang dùng. Ảnh `studio-bot-dialog`.
-  Mục Bots của overview, các tool crew và đề xuất bot chưa có trong Studio.
+  Mục Bots của overview (`ui.bots.BotRows`) hiện mỗi bot trên một thẻ riêng với công tắc tắt nó cho phiên đang xem
+  và các ô chọn cho nó model hay effort khác chỉ trong phiên đó, ↶ trả lại thiết lập của chính nó; file workspace, nay
+  là version 7, giữ chúng (`session-bot <place> <bot> <off> <effort|-> <model|->`, `Snapshot.bots`) và mang chúng trở
+  lại cùng cửa sổ (`BotsMessage.Overrides`). Ảnh `studio-agent-view-overview-bots`. Các tool crew và đề xuất bot chưa
+  có trong Studio.

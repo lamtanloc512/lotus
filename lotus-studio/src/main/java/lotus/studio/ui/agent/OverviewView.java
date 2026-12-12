@@ -30,12 +30,14 @@ import lotus.studio.domain.agent.Overview;
 import lotus.studio.domain.agent.SessionTrees;
 import lotus.studio.domain.agent.TimelineMessage;
 import lotus.studio.domain.agent.TimelinePanel;
+import lotus.studio.domain.bots.BotsMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.review.ReviewMessage;
 import lotus.studio.domain.settings.Setting;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.setup.SetupMessage;
+import lotus.studio.ui.bots.BotRows;
 import lotus.studio.ui.files.FileSymbols;
 
 /**
@@ -74,6 +76,18 @@ public final class OverviewView {
               SessionTrees.count(trees),
               none(k),
               () -> treeRows(trees, k)));
+    }
+    var bots = s.crew().state();
+    if (!bots.bots().isEmpty()) {
+      sections.add(
+          section(
+              s,
+              k,
+              Overview.Section.BOTS,
+              "Bots",
+              BotRows.count(bots, id),
+              k.iconButton(Icons.PLUS, (Message) new BotsMessage.New(), Kit.Size.XS, "New Bot"),
+              () -> BotRows.rows(bots, id, k)));
     }
     plan(session)
         .ifPresent(todos ->
