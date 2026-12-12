@@ -116,6 +116,17 @@ request kế tiếp khi backend đã đếm, rồi chốt tổng theo số backe
 gần nhất của model cho session (`domain.agent.Carried`, nằm trong `Inspect`). Câu trả lời về sau khi
 hộp thoại đã đóng, hay cho session khác, thì bị bỏ qua.
 
+**Inline Assist viết lại các dòng ngay tại chỗ.** ⌃↩, lệnh Inline Assist trong palette hay nút
+lấp lánh trên toolbar của editor mở một thanh phía trên editor, trên các dòng mà vùng chọn chạm tới
+(dòng của con trỏ khi không chọn gì; vùng chọn dừng ở đầu một dòng thì không lấy dòng đó). Câu người
+dùng gõ được gửi cho model một lần, không có công cụ, qua cùng `AgentPort.summarize` như bản tóm tắt
+(`AskRewrite`), kèm tối đa 3000 ký tự trước các dòng và 1500 ký tự sau; câu trả lời, đã bỏ code
+fence và các dòng trống quanh nó, kết thúc giống các dòng cũ, được hiện thành diff so với chúng để
+nhận (⌘↩), bỏ (Escape), hay hỏi lại bằng câu khác (Enter). Nhận thì nó được đưa vào thành một lần
+sửa, Undo lấy lại được, và chỉ khi các dòng còn như lúc hỏi model; file chỉ đọc hay chưa có tên thì
+bị từ chối (`domain.inline.InlineAssist`, `application.inline.InlineHandler`,
+`ui.inline.InlineView`).
+
 **Agent được làm gì là việc của riêng người dùng.** Các thiết lập AI và Agent không phải
 `perProject`: file `.lotuspad/settings.json` của một project không đặt được provider, địa chỉ dịch
 vụ, các lệnh chạy không cần hỏi hay sandbox, vì mở một thư mục không được phép gửi code hay key của
@@ -131,7 +142,9 @@ nó đi nơi khác, hay nới rộng những gì agent được chạy.
   provider nhận; đi hết một vòng thì quay lại), `CompactionLawsTest` (bản tóm tắt phủ đúng các mục
   lúc được hỏi, chỉ được hỏi khi có request từ bản trước, được đưa vào bằng cách thêm một mục và không
   dời gì, chờ khi session đang làm, và bị bỏ khi hội thoại đã đổi), `SummarizeTest`,
-  `CarriedLawsTest` (mọi phần backend đưa đều được giữ; hội thoại được thêm một lần, thêm trọn chỉ khi
+  `InlineAssistLawsTest` (các dòng chứa trọn vùng chọn và là dòng nguyên; câu trả lời được làm sạch
+  và kết thúc như các dòng cũ; thao tác còn khớp văn bản cho tới khi các dòng đổi; prompt có câu hỏi
+  và các dòng), `CarriedLawsTest` (mọi phần backend đưa đều được giữ; hội thoại được thêm một lần, thêm trọn chỉ khi
   backend không giữ phần nào; tổng là số backend đếm khi nó đã đếm, không bao giờ nhỏ hơn tổng các
   phần), `AllowingLawsTest` (danh sách giữ các mục cũ và có
   thêm mỗi quy tắc một lần; thêm lại không đổi gì), `KeyFileTest`, `BackendsHooksTest` (lệnh và

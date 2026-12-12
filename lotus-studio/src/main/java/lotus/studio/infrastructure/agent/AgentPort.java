@@ -114,7 +114,7 @@ public interface AgentPort {
     }
     var summary = text.toString().strip();
     if (summary.isEmpty()) {
-      throw new IOException(error.isEmpty() ? "The model wrote no summary" : error.toString());
+      throw new IOException(error.isEmpty() ? "The model wrote nothing" : error.toString());
     }
     return summary;
   }

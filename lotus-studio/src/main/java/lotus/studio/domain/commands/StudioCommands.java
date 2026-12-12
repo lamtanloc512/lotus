@@ -34,6 +34,7 @@ import lotus.studio.domain.git.GitRules;
 import lotus.studio.domain.git.HunkMessage;
 import lotus.studio.domain.git.Hunks;
 import lotus.studio.domain.goline.GoLineMessage;
+import lotus.studio.domain.inline.InlineMessage;
 import lotus.studio.domain.lsp.Goal;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.lsp.References;
@@ -198,6 +199,11 @@ public final class StudioCommands {
                     "New Session in a Worktree",
                     "Agent",
                     new AgentMessage.NewWorktreeSession()),
+                Command.when(
+                    "agent.inline-assist",
+                    "Inline Assist",
+                    "Agent",
+                    s -> savedDoc(s).map(d -> new InlineMessage.Show())),
                 Command.when(
                     "agent.add-problems",
                     "Add Problems to Agent Thread",
@@ -974,6 +980,7 @@ public final class StudioCommands {
                 List.of("agent.toggle", "mod-shift-slash", "mod-shift-slash"),
                 List.of("agent.show", "mod-shift-a", "mod-shift-a"),
                 List.of("agent.stop", "mod-alt-period", "mod-alt-period"),
+                List.of("agent.inline-assist", "ctrl-enter", "ctrl-enter"),
                 List.of("agent.add-selection", "mod-shift-period", "mod-shift-period"),
                 List.of("view.right-panel", "mod-alt-b", "mod-alt-b"),
                 List.of("code.complete", "ctrl-space", "ctrl-space"),

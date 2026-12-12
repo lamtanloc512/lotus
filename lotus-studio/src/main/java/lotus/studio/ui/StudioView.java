@@ -36,6 +36,7 @@ import lotus.studio.ui.extensions.ExtensionsView;
 import lotus.studio.ui.files.FolderView;
 import lotus.studio.ui.git.GitDiffView;
 import lotus.studio.ui.git.GitPageView;
+import lotus.studio.ui.inline.InlineView;
 import lotus.studio.ui.lsp.CodeView;
 import lotus.studio.ui.lsp.SymbolsView;
 import lotus.studio.ui.lsp.TrustView;
@@ -304,7 +305,7 @@ public final class StudioView {
   /**
    * {@code root} with the key map's bindings of the commands that can run now, and the runtime told
    * to say which strokes of a sequence wait for the rest; Escape closes the Settings dialog while
-   * it is open, whatever has focus, and an open menu.
+   * it is open, whatever has focus, an open menu, and Inline Assist, whose answer ⌘↩ accepts.
    */
   private static Node.Box<Message> keys(Node.Box<Message> root, Studio s) {
     for (var key : StudioCommands.REGISTRY.keys(s.commands().keymap(), Keymap.Context.APP, s)) {
@@ -320,8 +321,14 @@ public final class StudioView {
     if (escape.isEmpty() && s.menu().isPresent()) {
       escape = Optional.of(new MenuMessage.Close());
     }
+    if (escape.isEmpty()) {
+      escape = InlineView.escape(s);
+    }
     if (escape.isPresent()) {
       root = root.onKey("escape", escape.get());
+    }
+    for (var accept : InlineView.accept(s).stream().toList()) {
+      root = root.onKey("mod-enter", accept);
     }
     return root.onChord(CommandsMessage.Waiting::new);
   }

@@ -117,6 +117,17 @@ what goes with the next request alone when it did, and settles the whole to the 
 else to the model's last count of the session (`domain.agent.Carried`, shown in `Inspect`). An
 answer that comes back after the dialog shut, or for another session, is left out.
 
+**Inline Assist rewrites lines in place.** ⌃↩, the palette's Inline Assist or the editor toolbar's
+sparkles open a bar over the editor on the lines the selection touches (the caret's line when none
+is selected; a selection that ends at a line's start leaves that line out). The words typed go to
+the model once, with no tools, through the same `AgentPort.summarize` as a summary (`AskRewrite`),
+with up to 3000 characters before the lines and 1500 after; the answer, cleaned of a code fence and
+blank lines around it and ending as the lines did, is shown as a diff against them, to accept (⌘↩)
+or discard (Escape), or to ask again with other words (Enter). Accepting puts it in as one edit,
+which Undo takes back, and only while the lines are as they were when the model was asked; a
+read-only file or one with no name is refused (`domain.inline.InlineAssist`,
+`application.inline.InlineHandler`, `ui.inline.InlineView`).
+
 **What the agent may do is the user's alone.** The AI and Agent settings are not `perProject`: a
 project's `.lotuspad/settings.json` cannot name the provider, the service's address, the commands
 run without asking or the sandbox, since opening a folder must not send its code or a key elsewhere
@@ -132,7 +143,9 @@ or widen what the agent may run.
   takes; a full round comes back), `CompactionLawsTest` (a summary covers the items as they
   stood, is asked only when something was asked since the last, goes in adding one item and moving
   nothing, waits while the session works, and is dropped once its conversation changed),
-  `CarriedLawsTest` (every part the backend gave is kept; the conversation is added once, whole only
+  `InlineAssistLawsTest` (the lines hold the selection and are whole lines; an answer is cleaned
+  and ends as the lines did; the assist fits its text until the lines change; the prompt holds the
+  words and the lines), `CarriedLawsTest` (every part the backend gave is kept; the conversation is added once, whole only
   when the backend holds none; the whole is the backend's count when it counted, never below its
   parts),
   `SummarizeTest`, `AllowingLawsTest` (the list keeps its entries and gains each

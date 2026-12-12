@@ -125,6 +125,7 @@ class StudioCommandsTest {
             "Agent: Compact Conversation",
             "Agent: Show What a Request Carries",
             "Agent: New Session in a Worktree",
+            "Agent: Inline Assist",
             "Agent: Add Problems to Agent Thread",
             "Agent: Allow",
             "Agent: Always Allow",
@@ -135,8 +136,7 @@ class StudioCommandsTest {
             "Agent: Toggle Agent and Editor",
             "Agent: Close Session",
             "Agent: Model and Thinking…",
-            "Agent: Review Session Changes",
-            "App: Settings…");
+            "Agent: Review Session Changes");
   }
 
   @Example

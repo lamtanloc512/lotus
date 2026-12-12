@@ -144,8 +144,13 @@ New Session in a Worktree (ADR 0124): một worktree cạnh bản checkout trên
 cùng một session mới trong đó (`domain.agent.WorktreeSession`, `MakeWorktree`,
 `infrastructure.git.WorktreeMaker`), từ History và palette.
 
+Inline Assist (ADR 0128): ⌃↩ trên các dòng đang chọn mở một thanh phía trên editor; các dòng model
+viết trả về thành diff để nhận bằng ⌘↩ thành một lần sửa Undo lấy lại được, bỏ, hay hỏi lại
+(`domain.inline`, `AskRewrite`, `ui.inline.InlineView`). Ảnh chụp: `studio-inline-typing`,
+`studio-inline-proposed`, `studio-inline-accepted`.
+
 Còn lại: `claude mcp login` trong một tab terminal cho server mà `mcp_authenticate` không đăng nhập
-được, bản review cả session do agent viết, các lệnh palette cần phần việc riêng (Inline Assist; Close
-File Preview, khi Agent view đã hiện file cạnh khung chat), và phần còn lại của tổng quan (sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh
+được, bản review cả session do agent viết, các lệnh palette cần phần việc riêng (Close File Preview,
+khi Agent view đã hiện file cạnh khung chat), và phần còn lại của tổng quan (sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh
 đã chạy, các thay đổi).
 

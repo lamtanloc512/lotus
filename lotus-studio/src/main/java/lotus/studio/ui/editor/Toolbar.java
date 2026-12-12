@@ -20,6 +20,7 @@ import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.editor.Crumbs;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.files.PanelMessage;
+import lotus.studio.domain.inline.InlineMessage;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.lsp.OutlineRules;
@@ -79,10 +80,7 @@ public final class Toolbar {
       parts.add((finding ? find.background(t.selected()) : find).key("find"));
       parts.add(
           k.iconButton(
-                  Icons.SPARKLES,
-                  via.apply(new CommandsMessage.Show()),
-                  Kit.Size.XS,
-                  "Inline Assist")
+                  Icons.SPARKLES, via.apply(new InlineMessage.Show()), Kit.Size.XS, "Inline Assist")
               .key("assist"));
       if (o.bool("toolbar.selections_menu")) {
         parts.add(

@@ -179,6 +179,30 @@ public final class ConflictDialog {
     return ui.column(out).background(syntax.background().orElse(t.muted()));
   }
 
+  /**
+   * At most {@code max} lines of a diff of {@code fileName}'s text, in syntax colours, with the old
+   * and new line numbers and a line saying how many more there are.
+   */
+  public static Node.Box<Message> preview(
+      String fileName, List<Diff.Line> lines, SyntaxTheme syntax, int max, Kit<Message> k) {
+    var lexer = Languages.highlighter(Languages.of(fileName), syntax);
+    var out = new ArrayList<Node.Keyed<Message>>();
+    var rendered = rows(lines.subList(0, Math.min(lines.size(), max)), lexer, syntax, k);
+    int i = 0;
+    for (var row : rendered) {
+      out.add(row.key(i++));
+    }
+    if (rendered.size() < lines.size()) {
+      out.add(k.muted("… " + (lines.size() - rendered.size()) + " more lines").key("more"));
+    }
+    return k.ui()
+        .column(out)
+        .background(syntax.background().orElse(k.theme().muted()))
+        .radius(k.theme().radiusMd())
+        .border(1, k.theme().border())
+        .clip();
+  }
+
   /** Diff rows in syntax colours, the lexer's state kept apart on the old and new sides. */
   private static List<Node.Box<Message>> rows(
       List<Diff.Line> lines, Highlighter lexer, SyntaxTheme syntax, Kit<Message> k) {

@@ -1,5 +1,6 @@
 package lotus.studio.boot;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.quarkus.test.junit.QuarkusTest;
@@ -56,6 +57,7 @@ import lotus.studio.domain.ai.Access;
 import lotus.studio.domain.ai.AiMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Panes;
+import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.extensions.ExtensionsMessage;
 import lotus.studio.domain.filegit.FileGitMessage;
 import lotus.studio.domain.files.FilesMessage;
@@ -64,6 +66,7 @@ import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.git.HunkMessage;
+import lotus.studio.domain.inline.InlineMessage;
 import lotus.studio.domain.lsp.Goal;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
@@ -428,6 +431,68 @@ class StudioShotsTest {
                 Context.Kind.MCP, "github", "~/.lotus-studio/mcp.json", 8_400, every, "26 tools")),
         "The tools, the system prompt and the conversation up to the newest message are marked"
             + " for the prompt cache.");
+  }
+
+  /**
+   * Inline Assist over a Java file: ⌃↩ opens its bar on the caret's line, the words typed; then the
+   * model's lines shown as a diff to accept; ⌘↩ puts them in.
+   */
+  @Test
+  void inlineAssist() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var project = Files.createTempDirectory("studio-inline").toRealPath();
+    var file = project.resolve("Totals.java");
+    Files.writeString(
+        file,
+        """
+        class Totals {
+          int sum(int[] xs) {
+            int total = 0;
+            for (int i = 0; i < xs.length; i++) {
+              total += xs[i];
+            }
+            return total;
+          }
+        }
+        """);
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app =
+          Headless.start(program, WIDE, text, Platform.MAC)
+              .settle()
+              .send(new FilesMessage.Open(project))
+              .settle()
+              .send(new EditorMessage.Open(file))
+              .settle();
+      app.key("down").key("down").key("down").key("shift-down").key("shift-down").key("shift-down");
+      app.key("ctrl-enter").settle().type("use a for-each loop").settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-inline-typing", app, text);
+      app.send(new AgentMessage.Readiness(true))
+          .send(new InlineMessage.Ask())
+          .send(
+              new InlineMessage.Answered(
+                  Result.ok("    for (int x : xs) {\n      total += x;\n    }\n")))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .frame()
+          .settle();
+      write(out, "studio-inline-proposed", app, text);
+      app.key("mod-enter").settle().advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-inline-accepted", app, text);
+      assertThat(app.state().inline()).isEmpty();
+      assertThat(app.state().editors().current().orElseThrow())
+          .isInstanceOfSatisfying(
+              Tab.Doc.class, d -> assertThat(d.text().toString()).contains("for (int x : xs) {"));
+      var before = Files.readString(file);
+      app.key("mod-z").settle();
+      assertThat(app.state().editors().current().orElseThrow())
+          .isInstanceOfSatisfying(
+              Tab.Doc.class, d -> assertThat(d.text().toString()).isEqualTo(before));
+    }
   }
 
   /**
