@@ -149,8 +149,11 @@ viết trả về thành diff để nhận bằng ⌘↩ thành một lần sử
 (`domain.inline`, `AskRewrite`, `ui.inline.InlineView`). Ảnh chụp: `studio-inline-typing`,
 `studio-inline-proposed`, `studio-inline-accepted`.
 
-Còn lại: `claude mcp login` trong một tab terminal cho server mà `mcp_authenticate` không đăng nhập
-được, bản review cả session do agent viết, các lệnh palette cần phần việc riêng (Close File Preview,
+`claude mcp login` của chính Claude Code trong một tab terminal (ADR 0113): lần đăng nhập qua trình
+duyệt thất bại hay để server vẫn chờ sẽ có nút Sign in in a terminal, cho server mà cài đặt riêng của
+Claude Code có (`domain.setup.TerminalLogin`).
+
+Còn lại: bản review cả session do agent viết, các lệnh palette cần phần việc riêng (Close File Preview,
 khi Agent view đã hiện file cạnh khung chat), và phần còn lại của tổng quan (sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh
 đã chạy, các thay đổi).
 

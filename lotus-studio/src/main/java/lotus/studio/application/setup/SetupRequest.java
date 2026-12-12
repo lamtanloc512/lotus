@@ -128,6 +128,17 @@ public sealed interface SetupRequest<T> extends Request<T> {
     }
   }
 
+  /**
+   * The shell line that signs in to {@code server} with {@code claude mcp login} in {@code root}
+   * ({@link lotus.studio.domain.setup.TerminalLogin#line}); fails with why there is none.
+   */
+  record TerminalLogin(Path root, String server) implements SetupRequest<String> {
+    public TerminalLogin {
+      Objects.requireNonNull(root, "root");
+      Objects.requireNonNull(server, "server");
+    }
+  }
+
   /** Stops the sign-in to {@code server} in {@code root}, when one runs. */
   record CancelSignIn(Optional<Path> root, String server) implements SetupRequest<Boolean> {
     public CancelSignIn {

@@ -26,9 +26,12 @@ import lotus.studio.application.Requests;
 import lotus.studio.application.toasts.Notify;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.setup.McpDraft;
 import lotus.studio.domain.setup.Setup;
 import lotus.studio.domain.setup.SetupMessage;
+import lotus.studio.domain.terminal.TerminalMessage;
+import lotus.studio.domain.toasts.Toasts;
 
 /**
  * Settings › Skills &amp; MCP: the store read as the section opens, the scope and the filter, a
@@ -47,6 +50,10 @@ public final class SetupHandler implements Handler<SetupMessage> {
   /** What is said when the project's own servers are switched with no folder open. */
   public static final String NO_FOLDER =
       "Open a folder first: this project's servers live in its folder.";
+
+  /** What is said when a sign-in in a terminal is asked for with no folder open. */
+  public static final String NO_FOLDER_LOGIN =
+      "Open a folder first: claude mcp login runs in the project's folder.";
 
   /** What is said when the store holds no such server any more. */
   public static final String NO_SERVER = "That server is not here any more.";
@@ -78,6 +85,8 @@ public final class SetupHandler implements Handler<SetupMessage> {
       case SetupMessage.SignIn(var server, var reach) -> signIn(s, server, reach);
       case SetupMessage.SignedIn(var server, var status) -> signedIn(s, server, status);
       case SetupMessage.CancelSignIn(var server) -> cancelSignIn(s, server);
+      case SetupMessage.LoginInTerminal(var server) -> loginInTerminal(s, server);
+      case SetupMessage.LoginLine(var server, var line) -> loginLine(s, server, line);
       case SetupMessage.ScopePicked(var project) ->
           Next.of(s.setup(setup.scope(project ? Setup.Scope.PROJECT : Setup.Scope.GLOBAL)));
       case SetupMessage.Filter(var text) -> Next.of(s.setup(setup.filter(text)));
@@ -498,7 +507,9 @@ public final class SetupHandler implements Handler<SetupMessage> {
                         s.setup(setup.signIns(kept)),
                         Kit.Tone.WARNING,
                         server + " still waits for a sign-in",
-                        "The browser did not come back to Claude Code.");
+                        "The browser did not come back to Claude Code. Try again, or sign in with"
+                            + " claude mcp login in a terminal.",
+                        inTerminal(server));
                 default ->
                     Notify.show(
                         s.setup(setup.signIns(kept)),
@@ -509,9 +520,50 @@ public final class SetupHandler implements Handler<SetupMessage> {
           return said;
         },
         why ->
+            Notify.show(
+                s.setup(setup.signIns(signIns)),
+                Kit.Tone.ERROR,
+                "Could not sign in to " + server,
+                why,
+                inTerminal(server)));
+  }
+
+  /** The notification's button that signs in to {@code server} in a terminal. */
+  private static Optional<Toasts.Action> inTerminal(String server) {
+    return Optional.of(
+        new Toasts.Action("Sign in in a terminal", new SetupMessage.LoginInTerminal(server)));
+  }
+
+  /** Asks for the line that runs {@code claude mcp login} for {@code server} in the open folder. */
+  private static Next<Studio, Message> loginInTerminal(Studio s, String server) {
+    return s.folder()
+        .root()
+        .map(root ->
+            Next.<Studio, Message>of(
+                s,
+                Requests.ask(
+                    new SetupRequest.TerminalLogin(root, server),
+                    r -> new SetupMessage.LoginLine(server, r))))
+        .orElseGet(() -> Next.of(s.notice(NO_FOLDER_LOGIN)));
+  }
+
+  /**
+   * Runs the line in a terminal tab in the open folder, Settings closed so it shows, or says why
+   * Studio cannot.
+   */
+  private static Next<Studio, Message> loginLine(Studio s, String server, Result<String> line) {
+    return line.fold(
+        l ->
             Next.of(
-                s.setup(setup.signIns(signIns))
-                    .notice("Could not sign in to " + server + ": " + why)));
+                s,
+                Requests.send(new SettingsMessage.Close())
+                    .combine(
+                        Requests.send(
+                            new TerminalMessage.Run(
+                                "Sign in to " + server, l, s.folder().root())))),
+        why ->
+            Notify.show(
+                s, Kit.Tone.WARNING, "Studio cannot run claude mcp login for " + server, why));
   }
 
   /**

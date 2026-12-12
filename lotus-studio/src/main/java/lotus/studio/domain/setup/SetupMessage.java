@@ -255,6 +255,24 @@ public sealed interface SetupMessage extends Message {
     }
   }
 
+  /**
+   * Sign in to {@code server} with Claude Code's own {@code claude mcp login}, in a terminal tab in
+   * the open folder.
+   */
+  record LoginInTerminal(String server) implements SetupMessage {
+    public LoginInTerminal {
+      Objects.requireNonNull(server, "server");
+    }
+  }
+
+  /** The shell line that signs in to {@code server} in a terminal, or why there is none. */
+  record LoginLine(String server, Result<String> line) implements SetupMessage {
+    public LoginLine {
+      Objects.requireNonNull(server, "server");
+      Objects.requireNonNull(line, "line");
+    }
+  }
+
   /** Where secrets are kept, for the dialog. */
   record Where(String where) implements SetupMessage {
     public Where {

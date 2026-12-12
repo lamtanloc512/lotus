@@ -57,6 +57,7 @@ public final class SetupPerformer implements Performer<SetupRequest<Object>> {
       case SetupRequest.CheckSignIns(var root) -> setup.checkSignIns(root);
       case SetupRequest.SignIn(var root, var server, var reach) ->
           setup.signIn(root, server, reach);
+      case SetupRequest.TerminalLogin(var root, var server) -> setup.loginLine(root, server);
       case SetupRequest.CancelSignIn(var root, var server) -> {
         setup.cancelSignIn(root, server);
         yield true;

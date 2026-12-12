@@ -76,7 +76,13 @@ browser, the tokens kept by Claude Code, up to five minutes) with the reach its 
 project's own server its folder alone, any other every folder. Cancel stops the helper. This is
 ADR 0104's behaviour reached without Lotuspad's sessions: Studio's agent is AgentScope, so there is
 nothing of Studio's to reconnect — the sign-in is Claude Code's, and its next run in a terminal has
-it.
+it. A sign-in that fails, or ends with the server still waiting, says so with a Sign in in a terminal
+button: it runs Claude Code's own `claude mcp login <server>` in a terminal tab in the folder, Settings
+closed so the tab shows. That command reads only Claude Code's own settings, so the line is made
+(`TerminalLogin.line`) only for a server they name — `~/.claude.json`, the project's `.mcp.json`, or a
+plugin Claude Code turns on (`ClaudeFiles.lists`) — and only for a name no shell acts on once quoted;
+otherwise the notification says why. Each word is quoted by the platform's rules, and on Windows the
+line is quoted once more for `cmd /c`.
 
 **The words are Studio's.** The target `LOTUS` reads "Studio" (it is this application's own agent),
 an item made here reads "Studio" rather than Lotuspad, and a scope's line names Studio's own file
@@ -84,13 +90,13 @@ rather than `~/.lotuspad/mcp.json`.
 
 ## Consequences
 
-- Laws in `SetupLawsTest`, `McpDraftLawsTest` and `SetupHandlerTest`; the store and the files end to
+- Laws in `SetupLawsTest`, `McpDraftLawsTest`, `TerminalLoginLawsTest` (a line exactly for a plain,
+  listed name; its words read back are the command) and `SetupHandlerTest`; the store and the files end to
   end in `StudioSetupTest`; shots `studio-setup`, `studio-setup-project`, `studio-setup-add`,
   `studio-setup-remote`, `studio-setup-remove`, `studio-setup-import` and `studio-setup-signin` in
   `StudioShotsTest`, looked at.
-- The page is complete but for what it does not do yet: a server that wants a sign-in and cannot
-  take it through `mcp_authenticate` offers no `claude mcp login` in a terminal tab (Lotuspad does),
-  and a sign-in is not repeated for the folders a user-wide server reaches.
+- The page is complete but for what it does not do yet: a sign-in is not repeated for the folders a
+  user-wide server reaches.
 - A server edited to another name replaces the named one in its file: the name is fixed while
   editing, so `put` never leaves two servers where one was.
 - Secrets an edit stops using stay in the store: deleting them safely needs the other servers' files

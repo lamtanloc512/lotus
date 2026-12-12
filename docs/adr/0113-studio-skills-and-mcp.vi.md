@@ -75,6 +75,13 @@ trình duyệt, token do Claude Code giữ, tối đa năm phút) với reach m�
 riêng dự án thì chỉ thư mục đó, mọi server khác thì mọi thư mục. Cancel dừng process phụ. Đây là hành
 vi của ADR 0104 mà không cần session của Lotuspad: agent của Studio là AgentScope, nên không có gì của
 Studio để nối lại — lần đăng nhập là của Claude Code, và lần chạy sau của nó trong terminal có nó.
+Lần đăng nhập thất bại, hay kết thúc mà server vẫn chờ, sẽ báo kèm nút Sign in in a terminal: nó chạy
+`claude mcp login <server>` của chính Claude Code trong một tab terminal ở thư mục đó, đóng Settings để
+tab hiện ra. Lệnh này chỉ đọc cài đặt của riêng Claude Code, nên dòng lệnh chỉ được tạo
+(`TerminalLogin.line`) cho server mà các cài đặt đó có — `~/.claude.json`, `.mcp.json` của dự án, hay
+một plugin Claude Code đang bật (`ClaudeFiles.lists`) — và chỉ cho tên mà shell không xử lý gì khi đã
+đặt trong ngoặc; nếu không, thông báo nói lý do. Mỗi từ được đặt ngoặc theo luật của nền tảng, và trên
+Windows cả dòng được đặt thêm một cặp ngoặc cho `cmd /c`.
 
 **Cách gọi tên là của Studio.** Target `LOTUS` hiện "Studio" (đó là agent của chính ứng dụng này),
 một item làm ở đây hiện "Studio" chứ không phải Lotuspad, và dòng của một scope ghi file của Studio
@@ -82,13 +89,13 @@ chứ không phải `~/.lotuspad/mcp.json`.
 
 ## Hệ quả
 
-- Luật trong `SetupLawsTest`, `McpDraftLawsTest` và `SetupHandlerTest`; store và các file đầu-cuối
+- Luật trong `SetupLawsTest`, `McpDraftLawsTest`, `TerminalLoginLawsTest` (có dòng lệnh đúng khi tên
+  sạch và có trong cài đặt; các từ đọc lại đúng là lệnh) và `SetupHandlerTest`; store và các file đầu-cuối
   trong `StudioSetupTest`; ảnh `studio-setup`, `studio-setup-project`, `studio-setup-add`,
   `studio-setup-remote`, `studio-setup-remove`, `studio-setup-import` và `studio-setup-signin` trong
   `StudioShotsTest`, đã xem.
-- Trang đã đủ, trừ những gì nó chưa làm: một server cần đăng nhập mà không đăng nhập được qua
-  `mcp_authenticate` thì không có `claude mcp login` trong một tab terminal (Lotuspad có), và một lần
-  đăng nhập không được lặp cho các thư mục mà server dùng chung chạm tới.
+- Trang đã đủ, trừ những gì nó chưa làm: một lần đăng nhập không được lặp cho các thư mục mà server
+  dùng chung chạm tới.
 - Một server sửa thành tên khác sẽ thay server đang có tên đó trong file: tên bị cố định khi sửa,
   nên `put` không bao giờ để hai server ở chỗ của một.
 - Bí mật mà một lần sửa không dùng nữa vẫn ở lại store: xoá an toàn cần đọc lại file của các server

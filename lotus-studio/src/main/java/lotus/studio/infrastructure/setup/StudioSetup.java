@@ -169,6 +169,17 @@ public final class StudioSetup implements AutoCloseable {
         : scope.file(home.root(), folder);
   }
 
+  /**
+   * The shell line that signs in to {@code server} with {@code claude mcp login} in {@code root};
+   * throws with why there is none.
+   */
+  public String loginLine(Path root, String server) throws IOException {
+    return switch (signIns.loginLine(root, server)) {
+      case Result.Ok<String>(var line) -> line;
+      case Result.Err<String>(var why) -> throw new IOException(why);
+    };
+  }
+
   private Path folder(Optional<Path> root) {
     return root.orElseGet(() -> home.root());
   }

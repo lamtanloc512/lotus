@@ -153,8 +153,11 @@ come back as a diff to accept with ⌘↩ as one edit Undo takes back, discard, 
 (`domain.inline`, `AskRewrite`, `ui.inline.InlineView`). Shots: `studio-inline-typing`,
 `studio-inline-proposed`, `studio-inline-accepted`.
 
-Left: `claude mcp login` in a terminal for a server `mcp_authenticate` cannot sign in, a review of
-the whole session written by the agent, the palette commands that need work of their own (Close File Preview,
+Claude Code's own `claude mcp login` in a terminal tab (ADR 0113): a browser sign-in that fails or
+leaves the server waiting offers Sign in in a terminal, for a server Claude Code's own settings name
+(`domain.setup.TerminalLogin`).
+
+Left: a review of the whole session written by the agent, the palette commands that need work of their own (Close File Preview,
 once the Agent view shows files beside the chat), and the rest of the overview (sub-agents, worktrees, bots, background tasks, Customize,
 the commands run, the changes).
 

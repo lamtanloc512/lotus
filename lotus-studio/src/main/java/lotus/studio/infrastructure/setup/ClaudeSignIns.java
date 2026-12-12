@@ -1,13 +1,18 @@
 package lotus.studio.infrastructure.setup;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import lotus.agent.McpStatus;
 import lotus.agent.claude.ClaudeCode;
+import lotus.agent.setup.ClaudeFiles;
 import lotus.api.Platform;
+import lotus.api.Result;
+import lotus.studio.domain.setup.TerminalLogin;
 import lotus.studio.infrastructure.lsp.SearchPath;
 
 /**
@@ -55,6 +60,37 @@ final class ClaudeSignIns implements AutoCloseable {
    */
   Optional<McpStatus> signIn(Path root, String server, ClaudeCode.Reach reach) throws IOException {
     return claude().signIn(root, server, reach, Browser::open, PATIENCE);
+  }
+
+  /**
+   * The shell line that runs {@code claude mcp login} for {@code server} in {@code root}, or why
+   * none: whether Claude Code's own settings name the server is read from {@code ~/.claude.json},
+   * the project's {@code .mcp.json} and the plugins Claude Code turns on.
+   */
+  Result<String> loginLine(Path root, String server) {
+    var home = Path.of(System.getProperty("user.home"));
+    var claudeDir = home.resolve(".claude");
+    var plugins =
+        ClaudeFiles.plugins(
+            readOrEmpty(claudeDir.resolve("plugins/installed_plugins.json")),
+            readOrEmpty(claudeDir.resolve("settings.json")));
+    boolean listed =
+        ClaudeFiles.lists(
+            server,
+            readOrEmpty(home.resolve(".claude.json")),
+            root.toAbsolutePath().normalize(),
+            readOrEmpty(root.resolve(".mcp.json")),
+            plugins);
+    var program = ClaudeCode.find(SearchPath.immediate()).map(Path::toString);
+    return TerminalLogin.line(program, server, listed, Platform.current());
+  }
+
+  private static String readOrEmpty(Path file) {
+    try {
+      return Files.isRegularFile(file) ? Files.readString(file) : "";
+    } catch (IOException | UncheckedIOException e) {
+      return "";
+    }
   }
 
   /** Stops the sign-in to {@code server} in {@code root}, when one runs. */

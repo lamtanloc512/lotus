@@ -30,9 +30,11 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.settings.Settings;
+import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.setup.McpDraft;
 import lotus.studio.domain.setup.Setup;
 import lotus.studio.domain.setup.SetupMessage;
+import lotus.studio.domain.terminal.TerminalMessage;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -457,7 +459,66 @@ class SetupHandlerTest {
 
     var failed =
         handler.update(checked, new SetupMessage.SignedIn("sentry", Result.err("no browser")));
-    assertThat(failed.state().notice()).contains("no browser");
+    assertThat(failed.state().toasts().shown())
+        .anyMatch(t ->
+            t.message().equals("no browser")
+                && t.action()
+                    .map(a -> a.message().equals(new SetupMessage.LoginInTerminal("sentry")))
+                    .orElse(false));
+
+    var waits =
+        handler.update(
+            checked,
+            new SetupMessage.SignedIn(
+                "sentry",
+                Result.ok(Optional.of(new McpStatus("sentry", McpStatus.State.NEEDS_AUTH, "")))));
+    assertThat(waits.state().toasts().shown())
+        .anyMatch(t ->
+            t.title().equals("sentry still waits for a sign-in")
+                && t.action().map(a -> a.label().equals("Sign in in a terminal")).orElse(false));
+  }
+
+  @Test
+  void aSignInInATerminalRunsClaudeMcpLoginInTheFolderOrSaysWhyNot() {
+    var root = Path.of("/tmp/project");
+    var opened = at(Optional.of(root), Setup.NONE);
+
+    var none =
+        handler.update(
+            at(Optional.empty(), Setup.NONE), new SetupMessage.LoginInTerminal("sentry"));
+    assertThat(none.state().notice()).contains(SetupHandler.NO_FOLDER_LOGIN);
+    assertThat(asked(none)).isEmpty();
+
+    var asking = handler.update(opened, new SetupMessage.LoginInTerminal("sentry"));
+    assertThat(request(asking, SetupRequest.TerminalLogin.class))
+        .isEqualTo(new SetupRequest.TerminalLogin(root, "sentry"));
+
+    var runs =
+        handler.update(
+            opened, new SetupMessage.LoginLine("sentry", Result.ok("claude mcp login sentry")));
+    assertThat(sent(runs))
+        .containsExactly(
+            new SettingsMessage.Close(),
+            new TerminalMessage.Run(
+                "Sign in to sentry", "claude mcp login sentry", Optional.of(root)));
+
+    var refused =
+        handler.update(opened, new SetupMessage.LoginLine("sentry", Result.err("set up alone")));
+    assertThat(sent(refused)).isEmpty();
+    assertThat(refused.state().toasts().shown())
+        .anyMatch(t ->
+            t.title().equals("Studio cannot run claude mcp login for sentry")
+                && t.message().equals("set up alone"));
+  }
+
+  private static List<Message> sent(Next<Studio, Message> next) {
+    return next.cmd().leaves().stream()
+        .<Message>mapMulti((leaf, out) -> {
+          if (leaf instanceof Cmd.Perform<?, Message> p && p.work() instanceof Requests.Send s) {
+            out.accept(s.message());
+          }
+        })
+        .toList();
   }
 
   @Test
