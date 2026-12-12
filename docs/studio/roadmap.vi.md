@@ -153,7 +153,11 @@ viết trả về thành diff để nhận bằng ⌘↩ thành một lần sử
 duyệt thất bại hay để server vẫn chờ sẽ có nút Sign in in a terminal, cho server mà cài đặt riêng của
 Claude Code có (`domain.setup.TerminalLogin`).
 
-Còn lại: bản review cả session do agent viết, các lệnh palette cần phần việc riêng (Close File Preview,
+Bản review cả session do model viết (ADR 0112): Review with the model trong panel review viết những gì
+nó sẽ sửa, mỗi cái kèm `path:line`, phía trên diff, và Send to Agent đặt nó vào bản nháp của session;
+nút lấp lánh cạnh Commit viết commit message (`ReviewPrompts`, `Assist`). Ảnh: `studio-review-model`.
+
+Còn lại: các lệnh palette cần phần việc riêng (Close File Preview,
 khi Agent view đã hiện file cạnh khung chat), và phần còn lại của tổng quan (sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh
 đã chạy, các thay đổi).
 

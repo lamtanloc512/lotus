@@ -19,7 +19,9 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.review.Review;
 import lotus.studio.domain.review.ReviewMessage;
+import lotus.studio.ui.agent.AgentView;
 import lotus.studio.ui.files.FileSymbols;
+import lotus.studio.ui.settings.Actions;
 
 /**
  * The review of a session's changes, as a dialog over the window: the files it changed on the left,
@@ -78,6 +80,7 @@ public final class ReviewView {
                             .giveUp(1))
                     .grow(1)
                     .giveUp(1),
+                asker(r, k),
                 r.files().isEmpty()
                     ? ui.row()
                     : ui.row(
@@ -113,7 +116,70 @@ public final class ReviewView {
           .padding(Insets.all(k.theme().space(6)))
           .grow(1);
     }
-    return k.ui().row(files(r, k), k.separatorVertical(), hunks(r, k).grow(1)).grow(1);
+    var right =
+        r.assist().review().isEmpty()
+            ? hunks(r, k).grow(1)
+            : k.ui()
+                .column(written(r.assist().review().get(), k), k.separator(), hunks(r, k).grow(1))
+                .grow(1);
+    return k.ui().row(files(r, k), k.separatorVertical(), right).grow(1);
+  }
+
+  /** How tall the model's review may grow before it scrolls. */
+  static final float WRITTEN = 220;
+
+  /**
+   * The header's button that asks the model for its review, or a line while it writes one; nothing
+   * with no file to read.
+   */
+  private static Node<Message> asker(Review r, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    if (r.files().isEmpty()) {
+      return ui.row();
+    }
+    if (r.assist().reviewing()) {
+      return ui.row(
+              k.spinner(12, t.mutedForeground()),
+              k.text("The model is reading the changes…", Type.XS).color(t.mutedForeground()))
+          .gap(t.space(1.5f))
+          .align(Align.CENTER);
+    }
+    return Actions.button(
+            k,
+            Icons.SPARKLES,
+            r.assist().review().isPresent() ? "Review again" : "Review with the model",
+            new ReviewMessage.AskReview())
+        .tooltip("The model reads every change of the session and says what it would fix");
+  }
+
+  /**
+   * The review the model wrote, as Markdown above the diff, with the buttons that hand it to the
+   * agent or put it away.
+   */
+  private static Node.Box<Message> written(String review, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var head =
+        ui.row(
+                k.icon(Icons.SPARKLES, 13).color(t.mutedForeground()),
+                k.text("The model's review", Type.XS)
+                    .fontWeight(FontWeight.MEDIUM)
+                    .color(t.mutedForeground())
+                    .grow(1),
+                Actions.button(k, Icons.ARROW_UP, "Send to Agent", new ReviewMessage.SendReview())
+                    .tooltip("Put the review in the session's draft, for the agent to fix"),
+                k.iconButton(Icons.X, new ReviewMessage.DismissReview(), Kit.Size.XS, "Dismiss"))
+            .gap(t.space(1.5f))
+            .align(Align.CENTER);
+    return ui.column(
+            head,
+            ui.column(ui.column(AgentView.reply(review, k)).selectable())
+                .maxHeight(WRITTEN)
+                .scrollY())
+        .gap(t.space(1.5f))
+        .padding(Insets.symmetric(t.space(3), t.space(4)))
+        .background(t.muted().withAlpha(0.35));
   }
 
   /** The files the session changed: the box that takes one into the commit, and its diff. */
@@ -347,6 +413,19 @@ public final class ReviewView {
     rows.add(
         ui.row(
                 ui.column(message(r, k)).grow(1),
+                r.assist().suggesting()
+                    ? ui.row(
+                            k.spinner(12, t.mutedForeground()),
+                            k.text("Writing…", Type.XS).color(t.mutedForeground()))
+                        .gap(t.space(1.5f))
+                        .align(Align.CENTER)
+                        .key("suggest")
+                    : k.iconButton(
+                            Icons.SPARKLES,
+                            new ReviewMessage.Suggest(),
+                            Kit.Size.SM,
+                            "Let the model write the message")
+                        .key("suggest"),
                 k.button(
                         r.loading() ? "Working…" : "Commit",
                         (Message) new ReviewMessage.Commit(),

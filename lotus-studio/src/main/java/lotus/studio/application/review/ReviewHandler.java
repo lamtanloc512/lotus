@@ -1,9 +1,11 @@
 package lotus.studio.application.review;
 
 import jakarta.inject.Singleton;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiFunction;
 import lotus.agent.FileChange;
 import lotus.api.Next;
 import lotus.api.Result;
@@ -11,12 +13,15 @@ import lotus.git.Patch;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
+import lotus.studio.application.agent.AgentHandler;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.GitRules;
 import lotus.studio.domain.review.Review;
 import lotus.studio.domain.review.ReviewMessage;
+import lotus.studio.domain.review.ReviewPrompts;
 
 /**
  * The review of a session's changes: opening it on the files the agent changed, showing one file's
@@ -37,6 +42,13 @@ public final class ReviewHandler implements Handler<ReviewMessage> {
   /** What is said when the session whose review is asked for is gone. */
   public static final String NO_SESSION = "That session is closed, so there is nothing to review.";
 
+  /** What is said when the model is asked about a session whose changes are all gone. */
+  public static final String NOTHING_TO_READ =
+      "The session's changes are gone: there is nothing to read.";
+
+  /** What is said when the model's answer is empty. */
+  public static final String WROTE_NOTHING = "The model wrote nothing.";
+
   /** What is said when a commit is asked with no file chosen. */
   public static final String NOTHING_SELECTED = "Pick at least one file to commit.";
 
@@ -53,7 +65,8 @@ public final class ReviewHandler implements Handler<ReviewMessage> {
     return Set.of(
         ReviewRequest.ListChanged.class,
         ReviewRequest.ReadDiff.class,
-        ReviewRequest.CommitFiles.class);
+        ReviewRequest.CommitFiles.class,
+        ReviewRequest.AskModel.class);
   }
 
   @Override
@@ -81,6 +94,18 @@ public final class ReviewHandler implements Handler<ReviewMessage> {
       case ReviewMessage.Typed(var text) ->
           opened.isEmpty() ? Next.of(s) : keep(s, opened.get(), opened.get().typed(text));
       case ReviewMessage.Commit() -> opened.isEmpty() ? Next.of(s) : commit(s, opened.get());
+      case ReviewMessage.AskReview() -> opened.isEmpty() ? Next.of(s) : askReview(s, opened.get());
+      case ReviewMessage.Reviewed(var outcome) ->
+          opened.isEmpty() ? Next.of(s) : reviewed(s, opened.get(), outcome);
+      case ReviewMessage.DismissReview() ->
+          opened.isEmpty()
+              ? Next.of(s)
+              : keep(s, opened.get(), opened.get().assist(opened.get().assist().dismissed()));
+      case ReviewMessage.SendReview() ->
+          opened.isEmpty() ? Next.of(s) : sendReview(s, opened.get());
+      case ReviewMessage.Suggest() -> opened.isEmpty() ? Next.of(s) : suggest(s, opened.get());
+      case ReviewMessage.Suggested(var outcome) ->
+          opened.isEmpty() ? Next.of(s) : suggested(s, opened.get(), outcome);
     };
   }
 
@@ -181,6 +206,111 @@ public final class ReviewHandler implements Handler<ReviewMessage> {
                             + GitRules.summary(review.commitMessage())),
                 Requests.send(new ChangesMessage.Touched())),
         why -> Next.of(s.review(Optional.of(review.failed(why)))));
+  }
+
+  /** The model asked for its review of the files still listed, unless it is writing one already. */
+  private static Next<Studio, Message> askReview(Studio s, Review review) {
+    if (review.assist().reviewing()) {
+      return Next.of(s);
+    }
+    return asked(s, review, ReviewPrompts::review)
+        .map(p ->
+            Next.<Studio, Message>of(
+                s.review(Optional.of(review.assist(review.assist().reviewing(true)))),
+                Requests.ask(p, ReviewMessage.Reviewed::new)))
+        .orElseGet(() -> Next.of(s.review(Optional.of(review.said(cannotAsk(s, review))))));
+  }
+
+  /** The review the model wrote shown above the diff, or what kept it from writing one. */
+  private static Next<Studio, Message> reviewed(Studio s, Review review, Result<String> outcome) {
+    var done = review.assist().reviewing(false);
+    return outcome.fold(
+        text -> {
+          var cleaned = ReviewPrompts.cleaned(text);
+          return cleaned.isEmpty()
+              ? Next.of(s.review(Optional.of(review.assist(done).said(WROTE_NOTHING))))
+              : Next.of(s.review(Optional.of(review.assist(done.wrote(cleaned)))));
+        },
+        why -> Next.of(s.review(Optional.of(review.assist(done).said(why)))));
+  }
+
+  /**
+   * The review handed to the session's agent: the panel closed, the session shown beside the code,
+   * and the review in its draft, for the user to read and send.
+   */
+  private static Next<Studio, Message> sendReview(Studio s, Review review) {
+    var text = review.assist().review();
+    if (text.isEmpty() || s.agent().find(review.session()).isEmpty()) {
+      return Next.of(s);
+    }
+    return Next.of(
+        s.review(Optional.empty()),
+        Requests.send(new AgentMessage.Select(review.session()))
+            .combine(Requests.send(new AgentMessage.Show(true)))
+            .combine(Requests.send(new AgentMessage.Draft(ReviewPrompts.fix(text.get())))));
+  }
+
+  /** The model asked for a commit message, unless it is writing one already. */
+  private static Next<Studio, Message> suggest(Studio s, Review review) {
+    if (review.assist().suggesting()) {
+      return Next.of(s);
+    }
+    return asked(s, review, ReviewPrompts::message)
+        .map(p ->
+            Next.<Studio, Message>of(
+                s.review(Optional.of(review.assist(review.assist().suggesting(true)))),
+                Requests.ask(p, ReviewMessage.Suggested::new)))
+        .orElseGet(() -> Next.of(s.review(Optional.of(review.said(cannotAsk(s, review))))));
+  }
+
+  /** The message the model wrote, in place of what was typed, or what kept it from writing one. */
+  private static Next<Studio, Message> suggested(Studio s, Review review, Result<String> outcome) {
+    var done = review.assist(review.assist().suggesting(false));
+    return outcome.fold(
+        text -> {
+          var cleaned = ReviewPrompts.cleaned(text);
+          return Next.of(
+              s.review(
+                  Optional.of(cleaned.isEmpty() ? done.said(WROTE_NOTHING) : done.typed(cleaned))));
+        },
+        why -> Next.of(s.review(Optional.of(done.said(why)))));
+  }
+
+  /**
+   * What the model is asked about the files of {@code review} the session changed and git still
+   * lists, as {@code prompt} makes it from the session's title and changes; empty with no folder,
+   * no model, no session or no file.
+   */
+  private static Optional<ReviewRequest.AskModel> asked(
+      Studio s, Review review, BiFunction<String, Collection<FileChange>, String> prompt) {
+    var root = s.folder().root();
+    var session = s.agent().find(review.session());
+    if (root.isEmpty() || !s.agent().ready() || session.isEmpty() || review.files().isEmpty()) {
+      return Optional.empty();
+    }
+    var changes =
+        session.get().changes().values().stream()
+            .filter(c -> review.files().contains(c.path()))
+            .toList();
+    if (changes.isEmpty()) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        new ReviewRequest.AskModel(root.get(), prompt.apply(session.get().title(), changes)));
+  }
+
+  /** Why {@link #asked} has nothing to ask. */
+  private static String cannotAsk(Studio s, Review review) {
+    if (s.folder().root().isEmpty()) {
+      return NO_FOLDER;
+    }
+    if (!s.agent().ready()) {
+      return AgentHandler.NO_MODEL;
+    }
+    if (s.agent().find(review.session()).isEmpty()) {
+      return NO_SESSION;
+    }
+    return NOTHING_TO_READ;
   }
 
   /** {@code review} kept as it is when nothing changed, and its shown file's diff asked for. */

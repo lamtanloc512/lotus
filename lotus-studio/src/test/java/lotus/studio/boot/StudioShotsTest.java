@@ -1849,6 +1849,21 @@ class StudioShotsTest {
       app.send(new ReviewMessage.Toggle("OPS.md")).settle();
       app.advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-review-chosen", app, text);
+      app.send(
+              new ReviewMessage.Reviewed(
+                  Result.ok(
+                      "The change greets the world and prints `twice(21)`, and doubles with a"
+                          + " shift.\n\n"
+                          + "- `src/app/Main.java:10` — `x << 1` overflows the same way `x * 2`"
+                          + " does, but reads as a bit trick: keep `x * 2` unless speed was"
+                          + " measured.\n"
+                          + "- `OPS.md:3` — the runbook says how to run it but not how to build"
+                          + " it; add the Maven line.\n\n"
+                          + "Smaller: the README's new sentence could say what was reviewed.")))
+          .frame()
+          .settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-review-model", app, text);
     } finally {
       try (var walk = Files.walk(repo)) {
         walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());

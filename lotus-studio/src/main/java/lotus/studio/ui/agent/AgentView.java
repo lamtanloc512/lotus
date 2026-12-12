@@ -1450,7 +1450,7 @@ public final class AgentView {
    * What the agent said, read as Markdown on the chat's 24 px line: prose that wraps, headings,
    * lists, quotes, code and links, a link opening as the editor's own do.
    */
-  private static Node<Message> reply(String text, Kit<Message> k) {
+  public static Node<Message> reply(String text, Kit<Message> k) {
     var ui = k.ui();
     if (text.isBlank()) {
       return ui.column();

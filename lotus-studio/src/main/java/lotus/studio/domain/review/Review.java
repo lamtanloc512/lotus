@@ -35,6 +35,7 @@ import lotus.git.Patch;
  * @param spot the hunk or line picked in the shown diff: one comment attaches there
  * @param comments the comments written on lines of the changed files, by file and position
  * @param error why the last thing asked failed, or empty
+ * @param assist what the model is asked to write: its review of the changes, a commit message
  */
 public record Review(
     String session,
@@ -46,7 +47,8 @@ public record Review(
     String message,
     Optional<Spot> spot,
     List<Comment> comments,
-    Optional<String> error) {
+    Optional<String> error,
+    Assist assist) {
 
   /**
    * A hunk of the shown diff, or one of its lines: where the user is, and where a comment would
@@ -116,6 +118,7 @@ public record Review(
     Objects.requireNonNull(message, "message");
     Objects.requireNonNull(spot, "spot");
     Objects.requireNonNull(error, "error");
+    Objects.requireNonNull(assist, "assist");
     comments = List.copyOf(sorted(comments));
     files = List.copyOf(new LinkedHashSet<>(files));
     selected = Set.copyOf(new LinkedHashSet<>(selected));
@@ -156,7 +159,8 @@ public record Review(
         "",
         Optional.empty(),
         List.of(),
-        Optional.empty());
+        Optional.empty(),
+        Assist.NONE);
   }
 
   /**
@@ -176,7 +180,8 @@ public record Review(
         message,
         spot,
         comments,
-        error);
+        error,
+        assist);
   }
 
   /** The diff {@code patch} of the shown file, read: nothing is loading, and nothing failed. */
@@ -191,33 +196,73 @@ public record Review(
         message,
         Optional.empty(),
         comments,
-        Optional.empty());
+        Optional.empty(),
+        assist);
   }
 
   /** The files {@code listed} left: the ones still changed on disk, in their own order. */
   public Review listed(List<String> listed) {
     return new Review(
-        session, listed, shown, patch, loading, selected, message, spot, comments, error);
+        session, listed, shown, patch, loading, selected, message, spot, comments, error, assist);
   }
 
   /** Waiting for an answer to what was asked, so nothing more is asked until it comes. */
   public Review sent() {
     return loading
         ? this
-        : new Review(session, files, shown, patch, true, selected, message, spot, comments, error);
+        : new Review(
+            session, files, shown, patch, true, selected, message, spot, comments, error, assist);
   }
 
   /** What failed, {@code why}, as the panel says it; nothing is loading any more. */
   public Review failed(String why) {
     return new Review(
-        session, files, shown, patch, false, selected, message, spot, comments, Optional.of(why));
+        session,
+        files,
+        shown,
+        patch,
+        false,
+        selected,
+        message,
+        spot,
+        comments,
+        Optional.of(why),
+        assist);
+  }
+
+  /** This, with {@code next} as what the model is asked to write. */
+  public Review assist(Assist next) {
+    return next.equals(assist)
+        ? this
+        : new Review(
+            session, files, shown, patch, loading, selected, message, spot, comments, error, next);
+  }
+
+  /**
+   * What the model's answer said went wrong, {@code why}, as the panel says it; what is loading
+   * stays loading.
+   */
+  public Review said(String why) {
+    return new Review(
+        session,
+        files,
+        shown,
+        patch,
+        loading,
+        selected,
+        message,
+        spot,
+        comments,
+        Optional.of(why),
+        assist);
   }
 
   /** {@code text} as the commit message. */
   public Review typed(String text) {
     return text.equals(message)
         ? this
-        : new Review(session, files, shown, patch, loading, selected, text, spot, comments, error);
+        : new Review(
+            session, files, shown, patch, loading, selected, text, spot, comments, error, assist);
   }
 
   /** {@code file} in the commit, or out of it; nothing if it is not listed. */
@@ -229,7 +274,8 @@ public record Review(
     if (!next.remove(file)) {
       next.add(file);
     }
-    return new Review(session, files, shown, patch, loading, next, message, spot, comments, error);
+    return new Review(
+        session, files, shown, patch, loading, next, message, spot, comments, error, assist);
   }
 
   /** Every file in the commit, or none when they all are already. */
@@ -244,7 +290,8 @@ public record Review(
         message,
         spot,
         comments,
-        error);
+        error,
+        assist);
   }
 
   /** {@code at} picked in the shown diff; nothing when it does not lie inside it. */
@@ -253,7 +300,17 @@ public record Review(
       return this;
     }
     return new Review(
-        session, files, shown, patch, loading, selected, message, Optional.of(at), comments, error);
+        session,
+        files,
+        shown,
+        patch,
+        loading,
+        selected,
+        message,
+        Optional.of(at),
+        comments,
+        error,
+        assist);
   }
 
   /** The files the commit takes, in the order they are listed. */
@@ -304,7 +361,8 @@ public record Review(
     if (!text.isBlank()) {
       next.add(new Comment(file, at, text));
     }
-    return new Review(session, files, shown, patch, loading, selected, message, spot, next, error);
+    return new Review(
+        session, files, shown, patch, loading, selected, message, spot, next, error, assist);
   }
 
   /**

@@ -157,7 +157,12 @@ Claude Code's own `claude mcp login` in a terminal tab (ADR 0113): a browser sig
 leaves the server waiting offers Sign in in a terminal, for a server Claude Code's own settings name
 (`domain.setup.TerminalLogin`).
 
-Left: a review of the whole session written by the agent, the palette commands that need work of their own (Close File Preview,
+The model's review of the whole session (ADR 0112): Review with the model in the review panel writes
+what it would fix, `path:line` each, above the diff, and Send to Agent puts it in the session's draft;
+the sparkles beside Commit write the commit message (`ReviewPrompts`, `Assist`). Shot:
+`studio-review-model`.
+
+Left: the palette commands that need work of their own (Close File Preview,
 once the Agent view shows files beside the chat), and the rest of the overview (sub-agents, worktrees, bots, background tasks, Customize,
 the commands run, the changes).
 

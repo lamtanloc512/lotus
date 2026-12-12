@@ -19,6 +19,22 @@ public sealed interface ReviewRequest<T> extends Request<T> {
   Path folder();
 
   /**
+   * The model asked {@code prompt} once, with no tools, in a session of its own that is forgotten
+   * after; its answer. {@code folder} is where it runs.
+   */
+  record AskModel(Path folder, String prompt) implements ReviewRequest<String> {
+    public AskModel {
+      Objects.requireNonNull(folder, "folder");
+      Objects.requireNonNull(prompt, "prompt");
+    }
+
+    @Override
+    public String toString() {
+      return "AskModel[folder=" + folder + ", prompt=" + prompt.length() + " characters]";
+    }
+  }
+
+  /**
    * The files of the session that git still lists as changed, of {@code paths}, in their order: one
    * the session put back, or that is committed already, drops out.
    */

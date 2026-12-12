@@ -100,7 +100,8 @@ class ReviewLawsTest {
                       message,
                       Optional.empty(),
                       List.of(),
-                      Optional.empty()));
+                      Optional.empty(),
+                      Assist.NONE));
         });
   }
 

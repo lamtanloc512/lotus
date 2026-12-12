@@ -42,6 +42,17 @@ done by a performer, so the panel never does I/O (ADR 0110).
   failed; its laws are in `ReviewLawsTest`. `Studio.review` is `Optional<Review>`, the shape a dialog has there, and
   it is drawn by `ui.review.ReviewView` as files beside the diff with the commit row under them.
   The title bar and the agent's panel each carry the button that opens it.
+- **The model reviews the whole session, and may write the message.** Review with the model sends the
+  session's changes, for the files git still lists, to the model once, with no tools
+  (`ReviewRequest.AskModel`, `AgentPort.summarize`): a unified diff in path order, cut at 12,000
+  characters, under the session's title and a request for the problems it sees, most serious first,
+  each naming `path:line` (`ReviewPrompts.review`). Its answer, read as Markdown, stands above the
+  diff until it is dismissed or asked again; Send to Agent closes the panel, shows the session and
+  puts the review in its draft for the user to send (`ReviewPrompts.fix`). The sparkles beside Commit
+  ask the same way for a commit message (`ReviewPrompts.message`), which takes the place of what was
+  typed, its fence and quotes taken off (`ReviewPrompts.cleaned`). Each is asked once at a time
+  (`domain.review.Assist`), and what keeps it from being asked — no folder, no model, no session, no
+  file — is said in the panel.
 
 ## Consequences
 
@@ -49,6 +60,10 @@ done by a performer, so the panel never does I/O (ADR 0110).
   own tools, not every byte on disk. The diff still shows disk truth for the files that are listed.
 - Copying is kept honest: the review of a session is one value, its diffs are read when asked for,
   and a frame rebuilds only the rows in view.
-- A review of the whole session written by the agent remains; see `docs/studio/roadmap.md`.
+- The model's review is read once and kept only while the panel is open: it is advice, never
+  applied by itself, and goes to the agent only through the draft the user sends. Its laws are in
+  `ReviewPromptsLawsTest` (the prompt holds the title and every path while the diff fits, the diff
+  never passes the limit, cleaning is idempotent) and `ReviewHandlerTest`; shot
+  `studio-review-model`.
 - A comment is one line: it is written in a field, not a Markdown editor, and it cannot be edited
   after the commit takes it.

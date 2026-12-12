@@ -18,9 +18,11 @@ import lotus.git.Patch;
 import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.review.Review;
 import lotus.studio.domain.review.ReviewMessage;
+import lotus.studio.domain.review.ReviewPrompts;
 import lotus.studio.domain.settings.Settings;
 import org.junit.jupiter.api.Test;
 
@@ -88,6 +90,87 @@ class ReviewHandlerTest {
     assertThat(open(next.state()).selected()).containsExactlyInAnyOrder("src/A.java", "docs/B.md");
     assertThat(requests(next))
         .containsExactly(new ReviewRequest.ListChanged(ROOT, List.of("src/A.java", "docs/B.md")));
+  }
+
+  /** A review open on {@code files}, listed, with the model ready or not. */
+  private static Studio reviewing(boolean ready, String... files) {
+    var s = at(files);
+    s = s.agent(s.agent().ready(ready));
+    return s.review(Optional.of(Review.of(s.agent().session().id(), List.of(files))));
+  }
+
+  @Test
+  void theModelsReviewIsAskedOnceAboutTheSessionsChangesAndShown() {
+    var studio = reviewing(true, "src/A.java");
+    var asking = handler.update(studio, new ReviewMessage.AskReview());
+
+    var request = (ReviewRequest.AskModel) requests(asking).getFirst();
+    assertThat(request.folder()).isEqualTo(ROOT);
+    assertThat(request.prompt()).contains("src/A.java").contains("+one src/A.java");
+    assertThat(open(asking.state()).assist().reviewing()).isTrue();
+    assertThat(requests(handler.update(asking.state(), new ReviewMessage.AskReview()))).isEmpty();
+
+    var wrote =
+        handler.update(
+            asking.state(), new ReviewMessage.Reviewed(Result.ok("```markdown\n- A bug\n```")));
+    assertThat(open(wrote.state()).assist().reviewing()).isFalse();
+    assertThat(open(wrote.state()).assist().review()).contains("- A bug");
+
+    var failed =
+        handler.update(asking.state(), new ReviewMessage.Reviewed(Result.err("no network")));
+    assertThat(open(failed.state()).assist().review()).isEmpty();
+    assertThat(open(failed.state()).error()).contains("no network");
+
+    var dismissed = handler.update(wrote.state(), new ReviewMessage.DismissReview());
+    assertThat(open(dismissed.state()).assist().review()).isEmpty();
+  }
+
+  @Test
+  void theModelIsNotAskedWithoutAModel() {
+    var next = handler.update(reviewing(false, "src/A.java"), new ReviewMessage.AskReview());
+
+    assertThat(requests(next)).isEmpty();
+    assertThat(open(next.state()).error())
+        .contains(lotus.studio.application.agent.AgentHandler.NO_MODEL);
+  }
+
+  @Test
+  void theReviewSentToTheAgentClosesThePanelAndFillsTheSessionsDraft() {
+    var studio = reviewing(true, "src/A.java");
+    var id = studio.agent().session().id();
+    var wrote = handler.update(studio, new ReviewMessage.Reviewed(Result.ok("- A bug"))).state();
+
+    var sent = handler.update(wrote, new ReviewMessage.SendReview());
+
+    assertThat(sent.state().review()).isEmpty();
+    var messages = new ArrayList<Message>();
+    for (var leaf : asked(sent)) {
+      if (leaf instanceof Cmd.Perform<?, ?> p && p.work() instanceof Requests.Send send) {
+        messages.add(send.message());
+      }
+    }
+    assertThat(messages)
+        .containsExactly(
+            new AgentMessage.Select(id),
+            new AgentMessage.Show(true),
+            new AgentMessage.Draft(ReviewPrompts.fix("- A bug")));
+  }
+
+  @Test
+  void aSuggestedMessageTakesThePlaceOfWhatWasTyped() {
+    var studio = reviewing(true, "src/A.java");
+    var asking = handler.update(studio, new ReviewMessage.Suggest());
+    assertThat(requests(asking)).hasSize(1);
+    assertThat(((ReviewRequest.AskModel) requests(asking).getFirst()).prompt())
+        .contains("commit message");
+    assertThat(open(asking.state()).assist().suggesting()).isTrue();
+
+    var wrote =
+        handler.update(
+            asking.state(), new ReviewMessage.Suggested(Result.ok("\"Add the A class\"")));
+    assertThat(open(wrote.state()).message()).isEqualTo("Add the A class");
+    assertThat(open(wrote.state()).assist().suggesting()).isFalse();
+    assertThat(open(wrote.state()).committable()).isTrue();
   }
 
   @Test
@@ -357,7 +440,8 @@ class ReviewHandlerTest {
         .containsExactlyInAnyOrder(
             ReviewRequest.ListChanged.class,
             ReviewRequest.ReadDiff.class,
-            ReviewRequest.CommitFiles.class);
+            ReviewRequest.CommitFiles.class,
+            ReviewRequest.AskModel.class);
   }
 
   /** A studio whose review is open, as {@code Open} leaves it. */

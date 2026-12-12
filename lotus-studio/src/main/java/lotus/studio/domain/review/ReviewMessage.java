@@ -65,6 +65,35 @@ public sealed interface ReviewMessage extends Message {
   /** The files chosen committed with the message written. */
   record Commit() implements ReviewMessage {}
 
+  /** Ask the model for its review of the session's changes. */
+  record AskReview() implements ReviewMessage {}
+
+  /** The review the model wrote, or why it wrote none. */
+  record Reviewed(Result<String> outcome) implements ReviewMessage {
+    public Reviewed {
+      Objects.requireNonNull(outcome, "outcome");
+    }
+  }
+
+  /** The model's review put away. */
+  record DismissReview() implements ReviewMessage {}
+
+  /**
+   * The model's review handed to the session's agent to fix: the session shown, the review in its
+   * draft for the user to send.
+   */
+  record SendReview() implements ReviewMessage {}
+
+  /** Ask the model for a commit message. */
+  record Suggest() implements ReviewMessage {}
+
+  /** The commit message the model wrote, or why it wrote none. */
+  record Suggested(Result<String> outcome) implements ReviewMessage {
+    public Suggested {
+      Objects.requireNonNull(outcome, "outcome");
+    }
+  }
+
   /** The files git still lists as changed of what the session changed; the others are gone. */
   record Listed(Result<List<String>> outcome) implements ReviewMessage {
     public Listed {

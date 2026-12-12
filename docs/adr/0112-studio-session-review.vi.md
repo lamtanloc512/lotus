@@ -39,6 +39,17 @@ performer làm, nên panel không bao giờ tự I/O (ADR 0110).
   `ReviewLawsTest`. `Studio.review` là `Optional<Review>`, đúng dạng một dialog ở đó, và được
   `ui.review.ReviewView` vẽ thành danh sách file bên cạnh diff với hàng commit ở dưới. Title bar và
   panel của agent mỗi nơi có nút mở nó.
+- **Model review cả session, và có thể viết message.** Review with the model gửi các thay đổi của
+  session, với những file git vẫn liệt kê, cho model một lần, không có công cụ
+  (`ReviewRequest.AskModel`, `AgentPort.summarize`): một unified diff theo thứ tự đường dẫn, cắt ở
+  12.000 ký tự, dưới tiêu đề của session và lời yêu cầu nêu các vấn đề nó thấy, nặng nhất trước, mỗi
+  cái ghi `path:line` (`ReviewPrompts.review`). Câu trả lời, đọc như Markdown, nằm phía trên diff cho
+  tới khi bị đóng hay hỏi lại; Send to Agent đóng panel, hiện session và đặt bản review vào bản nháp
+  của nó để người dùng gửi (`ReviewPrompts.fix`). Nút lấp lánh cạnh Commit hỏi cùng cách để có commit
+  message (`ReviewPrompts.message`), thay cho chữ đã gõ, bỏ fence và dấu ngoặc quanh nó
+  (`ReviewPrompts.cleaned`). Mỗi thứ chỉ hỏi một lần một lúc (`domain.review.Assist`), và lý do không
+  hỏi được — không có thư mục, không có model, không có session, không có file — được nói trong
+  panel.
 
 ## Hệ quả
 
@@ -47,6 +58,9 @@ performer làm, nên panel không bao giờ tự I/O (ADR 0110).
   sách.
 - Việc chép vẫn trung thực: review của một session là một value, diff chỉ đọc khi được hỏi, và một
   frame chỉ dựng lại các dòng trong tầm nhìn.
-- Bản review cả session do agent viết còn lại; xem `docs/studio/roadmap.md`.
+- Bản review của model chỉ đọc một lần và chỉ giữ khi panel còn mở: nó là lời khuyên, không tự áp
+  dụng, và chỉ tới agent qua bản nháp người dùng gửi. Luật của nó ở `ReviewPromptsLawsTest` (prompt
+  có tiêu đề và mọi đường dẫn khi diff còn vừa, diff không vượt giới hạn, làm sạch là idempotent) và
+  `ReviewHandlerTest`; ảnh `studio-review-model`.
 - Một comment là một dòng: viết trong một ô, không phải editor Markdown, và không sửa được sau khi
   commit đã mang nó đi.
