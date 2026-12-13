@@ -41,8 +41,10 @@ import lotus.studio.domain.files.Shelf;
 import lotus.studio.domain.git.Repo;
 import lotus.studio.domain.settings.Options;
 import lotus.studio.domain.settings.SettingsMessage;
+import lotus.studio.ui.KeyLabels;
 import lotus.studio.ui.common.Picking;
 import lotus.studio.ui.git.GitMarks;
+import lotus.studio.ui.status.ReadinessBar;
 
 /**
  * The folder panel, read as a project (ADR 0091, 0098): a header with Reveal Active File, Expand
@@ -143,7 +145,7 @@ public final class FolderView {
                       Icons.FOLDER_OPEN,
                       (Message) new FilesMessage.Choose(),
                       Kit.Size.XS,
-                      "Open Folder… (⌘O)"))));
+                      "Open Folder… (" + KeyLabels.of("mod-o") + ")"))));
     }
     var root = f.root().get();
     var shown = s.editors().current().map(Tab::file).filter(p -> inProject(root, p));
@@ -155,6 +157,7 @@ public final class FolderView {
             .orElseGet(() -> ui.row());
     var actions =
         ui.row(
+                ReadinessBar.mark(s, k).orElseGet(() -> ui.row()),
                 locate,
                 k.iconButton(
                     Icons.CHEVRONS_UP_DOWN,

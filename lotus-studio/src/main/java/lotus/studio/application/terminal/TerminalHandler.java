@@ -2,6 +2,7 @@ package lotus.studio.application.terminal;
 
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -21,6 +22,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.lsp.LspMessage;
+import lotus.studio.domain.runtime.Readiness;
 import lotus.studio.domain.terminal.Shells;
 import lotus.studio.domain.terminal.TermMouse;
 import lotus.studio.domain.terminal.TermSize;
@@ -319,13 +321,20 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
     return Requests.ask(new StopTerminal(id), TerminalMessage.Done::new);
   }
 
-  /** What {@code terminal.shell}, {@code terminal.env} and {@code terminal.detect_venv} ask. */
-  private static RunTerminal.Setup setup(Studio s) {
+  /**
+   * What {@code terminal.shell}, {@code terminal.env} and {@code terminal.detect_venv} ask, with
+   * the project's JDK ({@code java.home}, ADR 0132) as {@code JAVA_HOME} unless {@code
+   * terminal.env} sets one.
+   */
+  static RunTerminal.Setup setup(Studio s) {
     var o = s.inUse().options();
+    var variables = new HashMap<>(Shells.assigned(o.text("terminal.env")));
+    var java = Readiness.javaHome(s);
+    if (!java.isEmpty()) {
+      variables.putIfAbsent("JAVA_HOME", java);
+    }
     return new RunTerminal.Setup(
-        o.text("terminal.shell"),
-        Shells.assigned(o.text("terminal.env")),
-        o.text("terminal.detect_venv").equals("on"));
+        o.text("terminal.shell"), variables, o.text("terminal.detect_venv").equals("on"));
   }
 
   /** How the mouse works in a terminal as the settings say. */

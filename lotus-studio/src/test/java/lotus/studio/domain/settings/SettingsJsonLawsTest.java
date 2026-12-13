@@ -112,4 +112,25 @@ class SettingsJsonLawsTest {
     assertThat(Closing.DEFAULT.closesWindow(Platform.MAC)).isFalse();
     assertThat(Closing.DEFAULT.closesWindow(Platform.WINDOWS)).isTrue();
   }
+
+  @Property(tries = 200)
+  void settingOneKeyKeepsTheOthersAndGivesItsValue(
+      @ForAll("homes") String home, @ForAll boolean confirm) {
+    var text = "{ \"confirm_quit\": " + confirm + ", \"nope\": 1 }";
+    var written = SettingsJson.read(SettingsJson.with(text, "java.home", home));
+    assertThat(written.values()).containsEntry("confirm_quit", String.valueOf(confirm));
+    assertThat(written.values()).containsEntry("java.home", home);
+    var unset = SettingsJson.read(SettingsJson.with(text, "java.home", ""));
+    assertThat(unset.values()).doesNotContainKey("java.home");
+    assertThat(unset.values()).containsEntry("confirm_quit", String.valueOf(confirm));
+  }
+
+  @net.jqwik.api.Provide
+  net.jqwik.api.Arbitrary<String> homes() {
+    return net.jqwik.api.Arbitraries.strings()
+        .withChars("/abcxyz09-_. \\\"")
+        .ofMinLength(1)
+        .ofMaxLength(20)
+        .filter(s -> !s.isBlank() && s.strip().equals(s));
+  }
 }

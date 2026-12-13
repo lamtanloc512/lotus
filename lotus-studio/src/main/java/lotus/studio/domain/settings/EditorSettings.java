@@ -4,6 +4,7 @@ import static lotus.studio.domain.settings.SettingsCatalog.choice;
 import static lotus.studio.domain.settings.SettingsCatalog.decimal;
 import static lotus.studio.domain.settings.SettingsCatalog.list;
 import static lotus.studio.domain.settings.SettingsCatalog.number;
+import static lotus.studio.domain.settings.SettingsCatalog.text;
 import static lotus.studio.domain.settings.SettingsCatalog.toggle;
 
 import java.util.ArrayList;
@@ -463,6 +464,17 @@ final class EditorSettings {
             "Opening a Markdown file shows its preview tab.",
             false));
 
+    out.add(
+        text(
+            "java.home",
+            s,
+            "Java",
+            "JDK",
+            "The home of the JDK this project builds with: its terminals' JAVA_HOME and the Java"
+                + " server's default runtime. Empty: the login shell's JAVA_HOME, else the newest"
+                + " JDK found.",
+            "",
+            "/usr/lib/jvm/java-21"));
     out.add(
         toggle(
             "show_completions_on_input",

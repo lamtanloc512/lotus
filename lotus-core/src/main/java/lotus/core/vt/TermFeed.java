@@ -190,7 +190,11 @@ public final class TermFeed implements AutoCloseable {
       } finally {
         buffer.unlock();
       }
-      parsed(slice, 0, n);
+      try {
+        parsed(slice, 0, n);
+      } catch (Throwable t) {
+        System.err.println("termfeed parse failed: " + t);
+      }
     }
   }
 
@@ -363,6 +367,12 @@ public final class TermFeed implements AutoCloseable {
     var frame =
         new Frame(new Terminal(term.parser(), term.screen(), "", List.of()), owed.toString());
     owed.setLength(0);
-    publish.accept(frame);
+    try {
+      publish.accept(frame);
+    } catch (Throwable t) {
+      // a consumer that fails loses this frame, never the feed: the parser thread dying here
+      // would freeze the screen at its last frame while the program runs on unseen
+      System.err.println("termfeed publish failed: " + t);
+    }
   }
 }

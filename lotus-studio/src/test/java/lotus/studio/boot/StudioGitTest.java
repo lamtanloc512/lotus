@@ -31,12 +31,14 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.git.Base;
 import lotus.studio.domain.git.BlameRules;
 import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.git.GitRules;
 import lotus.studio.domain.git.HunkMessage;
 import lotus.studio.domain.git.Repo;
 import lotus.studio.domain.settings.SettingsMessage;
+import lotus.studio.domain.window.WindowMessage;
 import lotus.studio.infrastructure.StudioHome;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -161,6 +163,19 @@ class StudioGitTest {
   }
 
   @Test
+  void theRightPanelsChangesListWhatGitSaysIsChanged() throws Exception {
+    Files.writeString(project.resolve("a.txt"), "one\nTWO\nthree\n");
+    Files.writeString(project.resolve("b.txt"), "new\n");
+    var app = start().send(new FilesMessage.Open(project)).settle();
+    until(app, s -> s.git().repo().isPresent() && repo(s).status().entries().size() == 2);
+    app.send(new WindowMessage.ShowAgent()).settle().send(new WindowMessage.ShowRight()).settle();
+    var dump = app.dump();
+    assertThat(dump).contains("text \"Changes\"", "text \"2 files\"");
+    assertThat(dump).contains("text \"a.txt\"", "text \"b.txt\"", "text \"M\"", "text \"U\"");
+    assertThat(dump).doesNotContain("The session has changed no file");
+  }
+
+  @Test
   void restoringAChangeActsAtOnceAndOneUndoBringsItBack() throws Exception {
     var changed = "one\nTWO\nthree\nfour\n";
     var file = project.resolve("a.txt");
@@ -181,6 +196,102 @@ class StudioGitTest {
     assertThat(app.state().notice()).isEqualTo("Restored line 2");
     app.key("mod-z").settle();
     assertThat(text(app, file)).isEqualTo(changed);
+  }
+
+  @Test
+  void anEditUndoneLeavesNoMarks() throws Exception {
+    var file = project.resolve("a.txt");
+    var app = start().send(new FilesMessage.Open(project)).settle();
+    until(app, s -> s.git().repo().isPresent());
+    app.send(new EditorMessage.Open(file)).settle();
+    until(app, s -> s.git().files().get(file) instanceof Base.Based);
+    app.key("down").settle();
+    app.key("end").settle();
+    app.type("abc").settle();
+    app.advance(Duration.ofSeconds(1)).settle();
+    app.key("enter").settle();
+    app.type("def").settle();
+    until(
+        app,
+        s -> !GitRules.marks(s.git(), (Tab.Doc) s.editors().current().orElseThrow()).isEmpty());
+    assertThat(app.dump()).contains("gutterMarks=");
+    for (int i = 0; i < 20 && !text(app, file).equals("one\ntwo\nthree\n"); i++) {
+      app.key("mod-z").settle();
+      app.advance(Duration.ofMillis(100)).settle();
+    }
+    assertThat(text(app, file)).isEqualTo("one\ntwo\nthree\n");
+    app.advance(Duration.ofSeconds(1)).settle();
+    for (var m : inbox.drain()) {
+      app.send(m);
+    }
+    app.settle().advance(Duration.ofSeconds(1)).settle();
+    assertThat(
+            GitRules.marks(
+                app.state().git(), (Tab.Doc) app.state().editors().current().orElseThrow()))
+        .isEmpty();
+    assertThat(app.dump()).doesNotContain("gutterMarks=");
+  }
+
+  @Test
+  void anEditUndoneInAFileChangedElsewhereLeavesOnlyThatChange() throws Exception {
+    var file = project.resolve("a.txt");
+    Files.writeString(file, "one\ntwo\nthree\nfour\n");
+    var app = start().send(new FilesMessage.Open(project)).settle();
+    until(app, s -> s.git().repo().isPresent());
+    app.send(new EditorMessage.Open(file)).settle();
+    until(app, s -> s.git().files().get(file) instanceof Base.Based b && b.marks().size() == 1);
+    app.key("down").settle();
+    app.key("end").settle();
+    app.type("abc").settle();
+    app.advance(Duration.ofSeconds(1)).settle();
+    app.key("enter").settle();
+    app.type("def").settle();
+    until(
+        app,
+        s -> GitRules.marks(s.git(), (Tab.Doc) s.editors().current().orElseThrow()).size() > 1);
+    assertThat(app.dump()).contains("gutterMarks=");
+    for (int i = 0; i < 20 && !text(app, file).equals("one\ntwo\nthree\nfour\n"); i++) {
+      app.key("mod-z").settle();
+      app.advance(Duration.ofMillis(100)).settle();
+    }
+    assertThat(text(app, file)).isEqualTo("one\ntwo\nthree\nfour\n");
+    app.advance(Duration.ofSeconds(1)).settle();
+    for (var m : inbox.drain()) {
+      app.send(m);
+    }
+    app.settle().advance(Duration.ofSeconds(1)).settle();
+    assertThat(
+            GitRules.marks(
+                app.state().git(), (Tab.Doc) app.state().editors().current().orElseThrow()))
+        .hasSize(1);
+  }
+
+  @Test
+  void theDiffOpensTheReviewWhereACommentGoesToTheAgent() throws Exception {
+    Files.writeString(project.resolve("a.txt"), "one\nTWO\nthree\n");
+    var app = start().send(new FilesMessage.Open(project)).settle();
+    until(app, s -> s.git().repo().isPresent() && !repo(s).status().entries().isEmpty());
+    app.send(new GitPageMessage.OpenDiff("a.txt", false)).settle();
+    until(app, s -> s.git().diff().isPresent());
+    app.press("Review…").settle();
+    until(app, s -> s.review().isPresent() && s.review().get().patch().isPresent());
+    assertThat(app.state().git().diff()).isEmpty();
+    assertThat(app.state().review().get().files()).containsExactly("a.txt");
+    var hunk = app.state().review().get().patch().get().hunks().getFirst();
+    int added = 0;
+    while (hunk.lines().get(added).kind() != lotus.git.Patch.Kind.ADDED) {
+      added++;
+    }
+    app.send(new lotus.studio.domain.review.ReviewMessage.ChooseSpot(0, added)).settle();
+    app.send(new lotus.studio.domain.review.ReviewMessage.CommentTyped("Keep it lower case"))
+        .settle();
+    assertThat(app.state().review().get().comments().getFirst().place()).isEqualTo("line 2: TWO");
+    app.press("Send Comments to Agent").settle();
+    assertThat(app.state().review()).isEmpty();
+    var id = app.state().agent().session().id();
+    assertThat(app.state().agent().drafts().get(id))
+        .contains("a.txt, line 2: TWO")
+        .contains("Keep it lower case");
   }
 
   @Test

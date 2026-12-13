@@ -78,4 +78,42 @@ class ReviewPromptsLawsTest {
   Arbitrary<String> answers() {
     return Arbitraries.strings().withChars("ab \n-*").ofMaxLength(40);
   }
+
+  @net.jqwik.api.Property
+  void theCommentsDraftNamesEachCommentsFilePlaceAndText(
+      @net.jqwik.api.ForAll
+          @net.jqwik.api.constraints.AlphaChars
+          @net.jqwik.api.constraints.StringLength(min = 1, max = 8)
+          String file,
+      @net.jqwik.api.ForAll
+          @net.jqwik.api.constraints.AlphaChars
+          @net.jqwik.api.constraints.StringLength(min = 1, max = 20)
+          String said) {
+    var c = new Review.Comment(file + ".java", new Review.Spot(0, 1), said, "line 7: x();");
+    var text = ReviewPrompts.comments(java.util.List.of(c));
+    org.assertj.core.api.Assertions.assertThat(text)
+        .contains(file + ".java, line 7: x();")
+        .contains(said);
+  }
+
+  @net.jqwik.api.Example
+  void aCommentsPlaceIsItsLineInTheNewFileOrTheOldForARemovedOne() {
+    var patch =
+        new lotus.git.Patch(
+            java.util.List.of(
+                new lotus.git.Patch.Hunk(
+                    10,
+                    10,
+                    java.util.List.of(
+                        new lotus.git.Patch.Line(lotus.git.Patch.Kind.SAME, "keep", true),
+                        new lotus.git.Patch.Line(lotus.git.Patch.Kind.REMOVED, "old", true),
+                        new lotus.git.Patch.Line(lotus.git.Patch.Kind.ADDED, "new", true)))),
+            false);
+    org.assertj.core.api.Assertions.assertThat(Review.Comment.place(patch, new Review.Spot(0, 1)))
+        .isEqualTo("removed line 11: old");
+    org.assertj.core.api.Assertions.assertThat(Review.Comment.place(patch, new Review.Spot(0, 2)))
+        .isEqualTo("line 11: new");
+    org.assertj.core.api.Assertions.assertThat(Review.Comment.place(patch, Review.Spot.hunk(0)))
+        .isEqualTo("lines 10–11");
+  }
 }

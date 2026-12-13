@@ -114,4 +114,17 @@ public sealed interface ReviewMessage extends Message {
       Objects.requireNonNull(outcome, "outcome");
     }
   }
+
+  /**
+   * Open the review over what git says is changed in the open folder's repository, shown at {@code
+   * path} (as git names it, relative to the repository's top), for the session shown (ADR 0136).
+   */
+  record OpenGit(String path) implements ReviewMessage {
+    public OpenGit {
+      Objects.requireNonNull(path, "path");
+    }
+  }
+
+  /** The review's comments handed to its session's agent, in its draft (ADR 0136). */
+  record SendComments() implements ReviewMessage {}
 }

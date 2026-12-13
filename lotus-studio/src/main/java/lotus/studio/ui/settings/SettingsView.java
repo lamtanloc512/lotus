@@ -11,6 +11,7 @@ import lotus.api.FontWeight;
 import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Platform;
 import lotus.api.Style;
 import lotus.kit.Colors;
 import lotus.kit.Icons;
@@ -22,6 +23,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.commands.Command;
 import lotus.studio.domain.commands.CommandsMessage;
+import lotus.studio.domain.commands.KeySearch;
 import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.extensions.Listing;
 import lotus.studio.domain.menus.ContextMenu;
@@ -297,7 +299,9 @@ public final class SettingsView {
                     : rules == 1 ? "1 rule over the defaults" : rules + " rules over the defaults")
                 + ", in "
                 + shown(user.file().get().toString())
-                + ". Saving it applies them; the menu bar shows them after a restart.";
+                + (c.platform() == Platform.MAC
+                    ? ". Saving it applies them; the menu bar shows them after a restart."
+                    : ". Saving it applies them.");
     var out = new ArrayList<Node<Message>>();
     var file =
         row(
@@ -324,18 +328,51 @@ public final class SettingsView {
               .padding(Insets.symmetric(t.space(2), 0)));
     }
     out.add(Actions.card(k, top));
-    var rows = new ArrayList<Node.Keyed<Message>>();
-    for (var command : StudioCommands.REGISTRY.palette("")) {
-      rows.add(commandRow(s, command, k).key(command.id().value()));
-    }
+    var query = s.settingsPage().map(p -> p.drafts().getOrDefault(KeySearch.FIELD, "")).orElse("");
+    var all = StudioCommands.REGISTRY.palette("");
+    var kept = KeySearch.filter(all, c.keymap(), c.platform(), query);
     out.add(Actions.heading(k, "Key bindings", false));
     out.add(
-        ui.column(rows)
-            .radius(t.radiusLg())
-            .border(1, t.border())
-            .background(t.muted().withAlpha(t.darkMode() ? 0.35 : 0.45))
-            .padding(Insets.symmetric(t.space(1), 0)));
+        ui.row(
+                k.input(
+                        query,
+                        "Search by command, id or keys ("
+                            + (c.platform() == Platform.MAC ? "⌘S" : "Ctrl+S")
+                            + ")",
+                        q -> (Message) new SettingsMessage.Typed(KeySearch.FIELD, q),
+                        Kit.Size.SM)
+                    .grow(1),
+                k.text(
+                        query.isBlank()
+                            ? all.size() + " commands"
+                            : kept.size() + " of " + all.size(),
+                        Type.XS)
+                    .color(t.mutedForeground())
+                    .noWrap())
+            .gap(t.space(2))
+            .align(Align.CENTER));
+    out.add(bindings(s, kept, query, k));
     return out;
+  }
+
+  /** The rows of {@code commands} in a card, or a line saying none matches {@code query}. */
+  private static Node<Message> bindings(
+      Studio s, List<Command<Studio, Message>> commands, String query, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    if (commands.isEmpty()) {
+      return k.text("No command matches “" + query.strip() + "”.", Type.SM)
+          .color(t.mutedForeground());
+    }
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    for (var command : commands) {
+      rows.add(commandRow(s, command, k).key(command.id().value()));
+    }
+    return ui.column(rows)
+        .radius(t.radiusLg())
+        .border(1, t.border())
+        .background(t.muted().withAlpha(t.darkMode() ? 0.35 : 0.45))
+        .padding(Insets.symmetric(t.space(1), 0));
   }
 
   private static Node<Message> commandRow(Studio s, Command<Studio, Message> c, Kit<Message> k) {
@@ -353,7 +390,6 @@ public final class SettingsView {
                 .color(t.mutedForeground())
                 .noWrap(),
             ui.row(label.isEmpty() ? k.text("—", Type.XS).color(t.mutedForeground()) : k.kbd(label))
-                .width(110)
                 .align(Align.CENTER))
         .gap(t.space(3))
         .align(Align.CENTER)
@@ -709,12 +745,23 @@ public final class SettingsView {
 
   private static List<Node<Message>> found(Studio s, SettingsPage page, Kit<Message> k) {
     var list = SettingsCatalog.search(page.query());
-    if (list.isEmpty()) {
+    var c = s.commands();
+    var keys =
+        KeySearch.filter(
+            StudioCommands.REGISTRY.palette(""), c.keymap(), c.platform(), page.query());
+    if (list.isEmpty() && keys.isEmpty()) {
       return List.of(
-          k.text("No setting matches “" + page.query().strip() + "”.", Type.SM)
+          k.text("No setting or command matches “" + page.query().strip() + "”.", Type.SM)
               .color(k.theme().mutedForeground()));
     }
-    return grouped(s, page, list, k, true, true);
+    var out =
+        new ArrayList<Node<Message>>(
+            list.isEmpty() ? List.of() : grouped(s, page, list, k, true, true));
+    if (!keys.isEmpty()) {
+      out.add(Actions.heading(k, "Key bindings", out.isEmpty()));
+      out.add(bindings(s, keys.subList(0, Math.min(keys.size(), 30)), page.query(), k));
+    }
+    return out;
   }
 
   /**

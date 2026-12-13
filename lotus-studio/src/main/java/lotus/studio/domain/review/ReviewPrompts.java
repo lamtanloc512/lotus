@@ -2,6 +2,7 @@ package lotus.studio.domain.review;
 
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.List;
 import lotus.agent.Diff;
 import lotus.agent.FileChange;
 
@@ -99,5 +100,21 @@ public final class ReviewPrompts {
   public static String fix(String review) {
     return "Fix the problems this review of your changes found, then say what you changed:\n\n"
         + review.strip();
+  }
+
+  /**
+   * The review's {@code comments} as a request to the agent: each with its file and place, then
+   * what it says, for the agent to address them in the code (ADR 0136).
+   */
+  public static String comments(List<Review.Comment> comments) {
+    var out = new StringBuilder("Please address these review comments on the changes:\n");
+    for (var c : comments) {
+      out.append("\n- ").append(c.path());
+      if (!c.place().isEmpty()) {
+        out.append(", ").append(c.place());
+      }
+      out.append("\n  ").append(c.text().strip().replace("\n", "\n  "));
+    }
+    return out.append('\n').toString();
   }
 }

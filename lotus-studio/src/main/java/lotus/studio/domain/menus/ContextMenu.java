@@ -104,6 +104,18 @@ public record ContextMenu(Anchor at, Target target) {
     }
   }
 
+  /**
+   * The models the chosen provider offers (or suggests while it lists none), from the Models row of
+   * Settings › AI; picking one names it in the Model setting.
+   */
+  public record ModelChoice() implements Target {}
+
+  /**
+   * What the open folder needs before it builds and the JDKs to build with, from the status bar's
+   * or the folder panel's mark (ADR 0132).
+   */
+  public record Readiness() implements Target {}
+
   /** The choices of the setting kept under {@code key}, from its row on the Settings page. */
   public record SettingChoice(String key) implements Target {
     public SettingChoice {

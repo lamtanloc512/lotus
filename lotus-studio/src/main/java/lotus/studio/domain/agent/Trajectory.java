@@ -143,6 +143,30 @@ public final class Trajectory {
     }
   }
 
+  private record Look(List<Row> rows, String key, Optional<Row> found) {}
+
+  private static volatile Look lastLook = new Look(List.of(), "", Optional.empty());
+
+  /**
+   * The row of {@code rows} keyed {@code key}, if any; the last answer is kept for the same list
+   * and key, so asking every frame costs nothing while neither changes.
+   */
+  public static Optional<Row> find(List<Row> rows, String key) {
+    var last = lastLook;
+    if (last.rows() == rows && last.key().equals(key)) {
+      return last.found();
+    }
+    Optional<Row> found = Optional.empty();
+    for (int i = rows.size() - 1; i >= 0; i--) {
+      if (rows.get(i).key().equals(key)) {
+        found = Optional.of(rows.get(i));
+        break;
+      }
+    }
+    lastLook = new Look(rows, key, found);
+    return found;
+  }
+
   /** The longest line a row keeps: the view cuts it to its width anyway. */
   public static final int LINE = 240;
 

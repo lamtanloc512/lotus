@@ -113,4 +113,42 @@ public sealed interface HeaderMessage extends Message {
       Objects.requireNonNull(session, "session");
     }
   }
+
+  /**
+   * Show the detail of the Trajectory row {@code key} of {@code session} beside the rows; pressing
+   * the row shown again hides it (ADR 0133).
+   */
+  record Pick(String session, String key) implements HeaderMessage {
+    public Pick {
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(key, "key");
+    }
+  }
+
+  /** The detail shows {@code pane}. */
+  record Pane(Detail.Pane pane) implements HeaderMessage {
+    public Pane {
+      Objects.requireNonNull(pane, "pane");
+    }
+  }
+
+  /** The detail beside the rows is closed. */
+  record Unpick() implements HeaderMessage {}
+
+  /** An option of the Statistics table (ADR 0134). */
+  enum Option {
+    /** A Total row ends the table. */
+    TOTALS,
+    /** Each context shows what it grew by since the row before. */
+    DELTA,
+    /** A context is summed over the steps up to it, else the latest call's. */
+    CUMULATIVE
+  }
+
+  /** The Statistics table's {@code option} is set to {@code on}. */
+  record Table(Option option, boolean on) implements HeaderMessage {
+    public Table {
+      Objects.requireNonNull(option, "option");
+    }
+  }
 }

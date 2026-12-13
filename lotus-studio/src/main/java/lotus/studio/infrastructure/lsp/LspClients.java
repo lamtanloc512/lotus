@@ -1,6 +1,7 @@
 package lotus.studio.infrastructure.lsp;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -56,6 +57,7 @@ import lotus.studio.domain.lsp.Managed;
 import lotus.studio.domain.lsp.ServerConfig;
 import lotus.studio.domain.lsp.Snippet;
 import lotus.studio.domain.lsp.Trust;
+import lotus.studio.domain.settings.SettingsJson;
 import org.eclipse.lsp4j.ApplyWorkspaceEditParams;
 import org.eclipse.lsp4j.ApplyWorkspaceEditResponse;
 import org.eclipse.lsp4j.CallHierarchyCapabilities;
@@ -1116,6 +1118,38 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
       events.add(new Lsp.Untrusted(new Trust.Question(source, programs)));
     }
     return trust.servers(user, project.config(), source);
+  }
+
+  /**
+   * The JDKs jdtls is given for the project at {@code root}: those found, the one its {@code
+   * .lotuspad/settings.json} names as {@code java.home} the default (ADR 0132), else Lotus Studio's
+   * {@code JAVA_HOME}'s environment's newest.
+   */
+  private JsonArray javaRuntimes(Path root) {
+    var chosen = projectJavaHome(root);
+    var found = Jdks.find(home, chosen.or(() -> Optional.ofNullable(System.getenv("JAVA_HOME"))));
+    return Jdks.runtimes(
+        found,
+        chosen.flatMap(h -> {
+          try {
+            return Optional.of(Path.of(h).toRealPath());
+          } catch (IOException | RuntimeException e) {
+            return Optional.empty();
+          }
+        }));
+  }
+
+  /** The {@code java.home} the project at {@code root} sets in its {@code .lotuspad} settings. */
+  private static Optional<String> projectJavaHome(Path root) {
+    var file = root.resolve(".lotuspad").resolve(SettingsJson.NAME);
+    try {
+      return Files.isRegularFile(file)
+          ? Optional.ofNullable(SettingsJson.read(Files.readString(file)).values().get("java.home"))
+              .filter(h -> !h.isBlank())
+          : Optional.empty();
+    } catch (IOException | RuntimeException e) {
+      return Optional.empty();
+    }
   }
 
   /**
@@ -3298,10 +3332,7 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
     var options =
         jdt
             ? Optional.of(
-                Jdks.with(
-                    withClassFileContents(config.of(spec.id()).init()),
-                    Jdks.runtimes(
-                        Jdks.find(home, Optional.ofNullable(System.getenv("JAVA_HOME"))))))
+                Jdks.with(withClassFileContents(config.of(spec.id()).init()), javaRuntimes(root)))
             : spec.id().equals("gradle")
                 ? Optional.of(config.of(spec.id()).init().orElse("{\"settings\":{}}"))
                 : config.of(spec.id()).init();

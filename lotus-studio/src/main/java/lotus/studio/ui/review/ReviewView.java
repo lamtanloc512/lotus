@@ -19,7 +19,9 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.review.Review;
 import lotus.studio.domain.review.ReviewMessage;
+import lotus.studio.ui.KeyLabels;
 import lotus.studio.ui.agent.AgentView;
+import lotus.studio.ui.editor.EditorLook;
 import lotus.studio.ui.files.FileSymbols;
 import lotus.studio.ui.settings.Actions;
 
@@ -47,16 +49,18 @@ public final class ReviewView {
       Optional<Review.Spot> spot,
       List<Review.Comment> comments,
       Theme theme,
+      Style code,
       Node<Message> node) {}
 
   private static volatile Drawn last;
 
   /** The review for {@code s}, while it is open. */
   public static Optional<Node<Message>> layer(Studio s, Kit<Message> k) {
-    return s.review().map(r -> dialog(r, k));
+    var code = EditorLook.font(s.inUse(), k.theme());
+    return s.review().map(r -> dialog(r, code, k));
   }
 
-  private static Node<Message> dialog(Review r, Kit<Message> k) {
+  private static Node<Message> dialog(Review r, Style code, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var counts = r.patch().map(ReviewView::tally).orElse(new int[] {0, 0});
@@ -94,7 +98,7 @@ public final class ReviewView {
             .height(t.space(12))
             .padding(Insets.symmetric(0, t.space(4)));
     var panel =
-        ui.column(header, k.separator(), body(r, k).grow(1), k.separator(), footer(r, k))
+        ui.column(header, k.separator(), body(r, code, k).grow(1), k.separator(), footer(r, k))
             .radius(t.radiusLg())
             .border(1, t.border())
             .background(t.background())
@@ -109,7 +113,7 @@ public final class ReviewView {
   }
 
   /** The files on the left and the shown file's diff on the right. */
-  private static Node.Box<Message> body(Review r, Kit<Message> k) {
+  private static Node.Box<Message> body(Review r, Style code, Kit<Message> k) {
     if (r.files().isEmpty()) {
       return k.ui()
           .column(k.muted("Ask the agent for a change and its files show here, to commit."))
@@ -118,9 +122,10 @@ public final class ReviewView {
     }
     var right =
         r.assist().review().isEmpty()
-            ? hunks(r, k).grow(1)
+            ? hunks(r, code, k).grow(1)
             : k.ui()
-                .column(written(r.assist().review().get(), k), k.separator(), hunks(r, k).grow(1))
+                .column(
+                    written(r.assist().review().get(), k), k.separator(), hunks(r, code, k).grow(1))
                 .grow(1);
     return k.ui().row(files(r, k), k.separatorVertical(), right).grow(1);
   }
@@ -215,19 +220,25 @@ public final class ReviewView {
   }
 
   /** The shown file's diff: each hunk's title, then its lines, either pressed to pick one. */
-  private static Node.Box<Message> hunks(Review r, Kit<Message> k) {
+  private static Node.Box<Message> hunks(Review r, Style code, Kit<Message> k) {
     var drawn = last;
     if (drawn != null
         && drawn.patch() == r.patch().orElse(null)
         && drawn.theme() == k.theme()
+        && drawn.code().equals(code)
         && drawn.spot().equals(r.spot())
         && drawn.comments().equals(r.comments(r.shown().orElse("")))) {
       return bordered(drawn.node(), k);
     }
-    var node = rows(r, k);
+    var node = rows(r, code, k);
     last =
         new Drawn(
-            r.patch().orElse(null), r.spot(), r.comments(r.shown().orElse("")), k.theme(), node);
+            r.patch().orElse(null),
+            r.spot(),
+            r.comments(r.shown().orElse("")),
+            k.theme(),
+            code,
+            node);
     return bordered(node, k);
   }
 
@@ -236,7 +247,7 @@ public final class ReviewView {
   }
 
   /** What the shown file's diff reads, or what keeps it from being read. */
-  private static Node<Message> rows(Review r, Kit<Message> k) {
+  private static Node<Message> rows(Review r, Style code, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     if (r.patch().isEmpty()) {
@@ -255,7 +266,6 @@ public final class ReviewView {
           .padding(Insets.all(t.space(6)))
           .grow(1);
     }
-    var mono = t.fonts().mono();
     var file = r.shown().orElse("");
     var rows = new ArrayList<Node.Keyed<Message>>();
     int n = 0;
@@ -265,7 +275,11 @@ public final class ReviewView {
       var hunkPicked = r.spot().filter(heading::equals).isPresent();
       rows.add(
           ui.row(
-                  k.text(title(hunk), Type.XS).fontFamily(mono).color(t.info()).grow(1),
+                  k.text(title(hunk), Type.XS)
+                      .style(code)
+                      .fontSize(t.size(Type.XS))
+                      .color(t.info())
+                      .grow(1),
                   hunkPicked ? k.badge("picked", Kit.Variant.SECONDARY) : ui.row())
               .gap(t.space(1))
               .align(Align.CENTER)
@@ -303,11 +317,11 @@ public final class ReviewView {
             };
         var row =
             ui.row(
-                    number(oldLine, mono, k),
-                    number(newLine, mono, k),
-                    k.text(sign, Type.SM).fontFamily(mono).color(t.mutedForeground()).noWrap(),
+                    number(oldLine, code, k),
+                    number(newLine, code, k),
+                    k.text(sign, Type.SM).style(code).color(t.mutedForeground()).noWrap(),
                     k.text(line.text().isEmpty() ? " " : line.text(), Type.SM)
-                        .fontFamily(mono)
+                        .style(code)
                         .color(t.foreground())
                         .maxLines(1)
                         .noWrap()
@@ -367,11 +381,13 @@ public final class ReviewView {
   }
 
   /** A line's number on one side of the diff, in the room {@link #NUMBER} leaves, or nothing. */
-  private static Node<Message> number(int line, String mono, Kit<Message> k) {
+  private static Node<Message> number(int line, Style code, Kit<Message> k) {
     var t = k.theme();
     var text =
         k.text(line == 0 ? "" : Integer.toString(line), Type.XS)
-            .fontFamily(mono)
+            .style(code)
+            .fontSize(t.size(Type.XS))
+            .lineHeight(1.3f)
             .color(t.mutedForeground())
             .noWrap();
     return k.ui().row(k.ui().spacer(), text).width(NUMBER);
@@ -405,7 +421,12 @@ public final class ReviewView {
                           Type.SM)
                       .color(t.mutedForeground())
                       .grow(1)
-                      .maxLines(1))
+                      .maxLines(1),
+                  Actions.button(
+                      k,
+                      Icons.ARROW_UP,
+                      "Send Comments to Agent",
+                      new ReviewMessage.SendComments()))
               .gap(t.space(2))
               .align(Align.CENTER)
               .key("comments"));
@@ -462,7 +483,9 @@ public final class ReviewView {
     }
     var hint =
         k.ui()
-            .column(k.text("Commit message (⌘↩ to commit)", Type.SM).color(t.mutedForeground()))
+            .column(
+                k.text("Commit message (" + KeyLabels.of("mod-enter") + " to commit)", Type.SM)
+                    .color(t.mutedForeground()))
             .padding(Insets.of(0, 0, 0, size));
     return k.ui().column(k.ui().stack(hint, editor)).padding(Insets.symmetric(t.space(1), 0));
   }

@@ -70,4 +70,16 @@ class ShellsTest {
         .isEqualTo(List.of("cmd.exe", "/c", "make"));
     assertThat(Shells.shell(Map.of(), Platform.LINUX)).isEqualTo(List.of("/bin/bash", "-l"));
   }
+
+  @Example
+  void aJavaHomeAddedPutsItsBinFirstOnThePath() {
+    var env =
+        Shells.environment(Map.of("PATH", "/usr/bin"), Map.of(), Map.of("JAVA_HOME", "/jdk/21"));
+    assertThat(env)
+        .containsEntry("JAVA_HOME", "/jdk/21")
+        .containsEntry(
+            "PATH", java.nio.file.Path.of("/jdk/21/bin") + java.io.File.pathSeparator + "/usr/bin");
+    assertThat(Shells.environment(Map.of("PATH", "/usr/bin"), Map.of(), Map.of("A", "b")))
+        .doesNotContainKey("PATH");
+  }
 }

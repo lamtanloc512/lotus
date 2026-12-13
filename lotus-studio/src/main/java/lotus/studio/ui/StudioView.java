@@ -84,7 +84,9 @@ public final class StudioView {
     return ui.column(
             ui.spacer(),
             k.muted("Open a folder to start"),
-            ui.row(k.button("Open Folder…", (Message) new FilesMessage.Choose()), k.muted("⌘O"))
+            ui.row(
+                    k.button("Open Folder…", (Message) new FilesMessage.Choose()),
+                    k.muted(KeyLabels.of("mod-o")))
                 .gap(t.space(2))
                 .align(Align.CENTER),
             ui.spacer())

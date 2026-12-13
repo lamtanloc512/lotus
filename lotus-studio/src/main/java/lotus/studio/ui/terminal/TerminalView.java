@@ -24,6 +24,7 @@ import lotus.studio.domain.terminal.TermTab;
 import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.terminal.TerminalRules;
 import lotus.studio.domain.terminal.Terminals;
+import lotus.studio.ui.KeyLabels;
 
 /**
  * The terminal panel under the editor, while it is open: an edge that drags its height, a bar of
@@ -75,7 +76,10 @@ public final class TerminalView {
                 ui.spacer(),
                 note(k, shown.get()),
                 k.iconButton(
-                    Icons.X, (Message) new TerminalMessage.Toggle(), Kit.Size.XS, "Hide (⌃`)"))
+                    Icons.X,
+                    (Message) new TerminalMessage.Toggle(),
+                    Kit.Size.XS,
+                    "Hide (" + KeyLabels.of("ctrl-backquote") + ")"))
             .gap(t.space(2))
             .align(Align.CENTER)
             .padding(Insets.symmetric(t.space(1), t.space(2)));

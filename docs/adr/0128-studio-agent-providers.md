@@ -73,8 +73,9 @@ leaves the language servers running.
 
 **The provider's models are offered.** `Access` carries the models the provider lists (Claude Code's,
 Codex's and OpenCode's own lists, a service's through `Catalog` with its key), and the AI section
-offers at most forty as buttons that name one in the Model setting, a command line also its own
-default (an empty Model). While a provider lists none (a service before a key is kept, a command
+offers them as a select (the one in use and a chevron; a press opens `ContextMenu.ModelChoice`, a
+menu of every model that scrolls when long, the one in use checked) whose pick names it in the Model
+setting, a command line also its own default (an empty Model). While a provider lists none (a service before a key is kept, a command
 line not yet asked) the section offers `Access.suggested` instead, said to be suggested: the newest
 models for Anthropic and OpenAI, Claude Code's aliases, none for Codex and OpenCode, whose names
 depend on the account.

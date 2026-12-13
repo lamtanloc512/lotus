@@ -25,7 +25,7 @@ import java.util.Optional;
  * environment default; {@link #with} keeps the runtimes the user gave and every other option, and
  * adds none when there is no JDK.
  */
-final class Jdks {
+public final class Jdks {
 
   private Jdks() {}
 
@@ -37,7 +37,7 @@ final class Jdks {
    *     1.8.0_472}
    * @param sources whether it holds its sources, {@code lib/src.zip}
    */
-  record Jdk(Path home, String version, boolean sources) {}
+  public record Jdk(Path home, String version, boolean sources) {}
 
   /**
    * The execution environment {@code version} belongs to: {@code JavaSE-25}, {@code JavaSE-1.8};
@@ -65,11 +65,23 @@ final class Jdks {
    * default.
    */
   static JsonArray runtimes(List<Jdk> jdks) {
+    return runtimes(jdks, Optional.empty());
+  }
+
+  /**
+   * {@code jdks} as jdtls's runtimes with the JDK at {@code preferred} (the project's {@code
+   * java.home}, ADR 0132), when it is among them, standing for its environment and the default;
+   * else as {@link #runtimes(List)}.
+   */
+  static JsonArray runtimes(List<Jdk> jdks, Optional<Path> preferred) {
     var best = new LinkedHashMap<String, Jdk>();
     for (var j : jdks) {
       environment(j.version())
           .ifPresent(env -> best.merge(env, j, (a, b) -> BETTER.compare(a, b) >= 0 ? a : b));
     }
+    var chosen = preferred.flatMap(p -> jdks.stream().filter(j -> j.home().equals(p)).findFirst());
+    var chosenEnv = chosen.flatMap(j -> environment(j.version()));
+    chosenEnv.ifPresent(env -> best.put(env, chosen.get()));
     var sorted = new ArrayList<>(best.entrySet());
     sorted.sort(
         Comparator.comparing((Map.Entry<String, Jdk> e) -> e.getValue().version(), Jdks::order));
@@ -78,7 +90,7 @@ final class Jdks {
       var r = new JsonObject();
       r.addProperty("name", sorted.get(i).getKey());
       r.addProperty("path", sorted.get(i).getValue().home().toString());
-      if (i == sorted.size() - 1) {
+      if (chosenEnv.map(sorted.get(i).getKey()::equals).orElse(i == sorted.size() - 1)) {
         r.addProperty("default", true);
       }
       out.add(r);
@@ -139,7 +151,7 @@ final class Jdks {
    * The JDKs in the usual places: {@code JAVA_HOME}, the system's and the user's JDK folders,
    * SDKMAN, IntelliJ's.
    */
-  static List<Jdk> find(Path userHome, Optional<String> javaHome) {
+  public static List<Jdk> find(Path userHome, Optional<String> javaHome) {
     var homes = new ArrayList<Path>();
     javaHome.filter(h -> !h.isBlank()).map(Path::of).ifPresent(homes::add);
     for (var dir :

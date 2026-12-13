@@ -67,7 +67,10 @@ public final class Importer {
 
   /** What was found, with what copying it takes, the plan, and what could not be read. */
   private record Prepared(
-      List<Source> sources, Import.Plan plan, Map<String, Source> bySource, List<String> problems) {}
+      List<Source> sources,
+      Import.Plan plan,
+      Map<String, Source> bySource,
+      List<String> problems) {}
 
   /** Finds what Claude Code and Codex have and plans the import; reads, changes nothing. */
   private Prepared prepared() {

@@ -75,6 +75,7 @@ public final class StatusBarView {
               .key("notice"));
     }
     ServersBar.items(s, k, row);
+    ReadinessBar.items(s, k, row);
     row.add(ui.spacer().key("spacer"));
     for (var f : s.agent().view() ? List.<Status.Fact>of() : Status.facts(s)) {
       var label = k.text(f.text(), Type.XS).color(t.mutedForeground()).noWrap();

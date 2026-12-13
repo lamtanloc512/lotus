@@ -67,11 +67,12 @@ class StudioStatisticsViewTest {
   }
 
   @Test
-  void a_turn_shows_its_chips_and_what_was_recorded_and_no_more() {
+  void a_turn_shows_its_tools_and_what_was_recorded_and_no_more() {
     var dump = app.dump();
     assertThat(dump)
         .contains("text \"Turn 6\"", "text \"6 turns · 25 steps · 49 calls\"")
-        .contains("text \"execute ×3\"", "text \"2 more\"", "text \"→ 4.3K chars\"")
+        .contains("text \"Turn / step\"", "text \"Output speed\"", "text \"Total time\"")
+        .contains("text \"execute ×3\"", "text \"+2\"")
         .contains("text \"213.9K\"", "text \"94.67%\"");
     assertThat(dump).contains("text \"" + StatisticsView.NONE + "\"");
     assertThat(dump).doesNotContain("text \"Step 1\"");
@@ -85,11 +86,11 @@ class StudioStatisticsViewTest {
 
   @Test
   void a_turns_steps_unfold_and_fold_again() {
-    app.press("5 steps").settle();
+    app.press("Turn 6").settle();
     assertThat(app.state().agent().inspect().statistics().open(id(), "t6")).isTrue();
     var dump = app.dump();
     assertThat(dump).contains("text \"Step 5\"");
-    assertThat(dump).contains("text \"answer · A sub-agent (vanban-reviewer) reviewed the engine");
+    assertThat(dump).contains("text \" · A sub-agent (vanban-reviewer) reviewed the engine");
     app.send(new HeaderMessage.Fold(id(), "t6")).settle();
     assertThat(app.state().agent().inspect().statistics().open(id(), "t6")).isFalse();
     assertThat(app.dump()).doesNotContain("text \"Step 5\"");
@@ -106,5 +107,19 @@ class StudioStatisticsViewTest {
     app.press("Collapse all").settle();
     assertThat(count(app.dump(), "text \"Step ")).isZero();
     assertThat(app.state().agent().inspect().statistics().all()).isEmpty();
+  }
+
+  @Test
+  void the_options_add_a_total_row_the_contexts_growth_and_the_cumulative_context() {
+    assertThat(app.dump()).doesNotContain("text \"Total\"");
+    app.press("Total row").settle();
+    assertThat(app.state().agent().inspect().statistics().totals()).isTrue();
+    assertThat(app.dump()).contains("text \"Total\"", "text \"49 calls\"");
+    app.press("Context delta").settle();
+    assertThat(app.state().agent().inspect().statistics().delta()).isTrue();
+    app.press("Cumulative").settle();
+    assertThat(app.state().agent().inspect().statistics().cumulative()).isTrue();
+    app.press("Latest").settle();
+    assertThat(app.state().agent().inspect().statistics().cumulative()).isFalse();
   }
 }

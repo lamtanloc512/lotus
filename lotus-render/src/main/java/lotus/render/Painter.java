@@ -108,6 +108,14 @@ public final class Painter {
   static final float TIP_SIZE = 12, TIP_PAD_X = 8, TIP_PAD_Y = 4, TIP_GAP = 6, TIP_RADIUS = 6;
 
   /**
+   * How a tooltip's {@code text} is laid out: on one line, or on its own lines when it has some.
+   */
+  static TextSpec tipSpec(String text) {
+    var spec = TextSpec.of(TIP_SIZE);
+    return text.indexOf('\n') >= 0 ? spec : spec.singleLine();
+  }
+
+  /**
    * Where a tooltip of {@code size} goes: under its box, centred on it, kept in the window; over it
    * when no room.
    */
@@ -125,11 +133,11 @@ public final class Painter {
 
   /**
    * A tooltip: the text on a raised card of the page's colour, a hairline and a soft shadow around
-   * it.
+   * it; one line, cut to 480 pixels, unless the text breaks its own lines, each kept.
    */
   private static void tip(
       Interaction.Tip tip, Canvas canvas, SkiaText text, RenderOptions options) {
-    var spec = TextSpec.of(TIP_SIZE).singleLine();
+    var spec = tipSpec(tip.text());
     var size = text.measure(tip.text(), spec, 480);
     var r = tipAt(tip, size.width() + 2 * TIP_PAD_X, size.height() + 2 * TIP_PAD_Y);
     var shape = RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), TIP_RADIUS);

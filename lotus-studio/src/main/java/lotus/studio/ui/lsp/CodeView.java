@@ -219,14 +219,12 @@ public final class CodeView {
   }
 
   /**
-   * The code's font: its family and size as the editor draws them, for the text of the cards over
+   * The code's font: its family, weight and size as the editor draws them ({@code
+   * buffer_font_family}, {@code buffer_font_weight}, the code size), for the text of the cards over
    * it.
    */
-  static Style codeFont(Theme t) {
-    return Style.empty()
-        .fontFamily(t.fonts().mono())
-        .fontSize(EditorLook.TEXT_SIZE)
-        .lineHeight(1.5f);
+  static Style codeFont(Studio s, Theme t) {
+    return EditorLook.face(s.inUse(), t).lineHeight(1.5f);
   }
 
   /** The popup over the shown editor, as a layer of the window, if one shows. */
@@ -259,7 +257,7 @@ public final class CodeView {
                       List.of(
                           k.icon(kindIcon(c.kind()), 14).color(kindColor(c.kind(), t)),
                           k.text(c.label(), Type.SM)
-                              .fontFamily(t.fonts().mono())
+                              .style(EditorLook.face(s.inUse(), t))
                               .color(t.foreground())
                               .maxLines(1)
                               .grow(1),
@@ -285,7 +283,7 @@ public final class CodeView {
         if (chosen == null || chosen.doc().isBlank()) {
           yield Optional.of(k.popover(list.at(), width, height, panel, new LspMessage.Dismiss()));
         }
-        var font = codeFont(t);
+        var font = codeFont(s, t);
         var parts = new ArrayList<Node.Keyed<Message>>();
         if (!chosen.detail().isBlank()) {
           parts.add(
@@ -319,9 +317,9 @@ public final class CodeView {
       }
       case Popup.Hover hover ->
           hover.visible()
-              ? Optional.of(hoverCard(hover, codeFont(t), syntax, k))
+              ? Optional.of(hoverCard(hover, codeFont(s, t), syntax, k))
               : Optional.empty();
-      case Popup.Signature sig -> Optional.of(signatureCard(sig, codeFont(t), syntax, k));
+      case Popup.Signature sig -> Optional.of(signatureCard(sig, codeFont(s, t), syntax, k));
       case Popup.Actions actions -> Optional.of(actionList(actions, k));
       case Popup.Choose choose -> Optional.of(ReferencesView.choice(s, choose, k));
     };

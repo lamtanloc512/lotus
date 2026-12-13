@@ -349,6 +349,7 @@ public record Studio(
   }
 
   public Studio notice(String n) {
+    n = n.strip().lines().map(String::strip).filter(l -> !l.isEmpty()).findFirst().orElse("");
     return new Studio(
         settings,
         systemDark,

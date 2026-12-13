@@ -1,5 +1,6 @@
 package lotus.studio.domain.terminal;
 
+import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -192,11 +193,27 @@ public final class Shells {
     return out;
   }
 
-  /** {@link #environment(Map, Map)} with {@code extra}, the variables the user adds, over all. */
+  /**
+   * {@link #environment(Map, Map)} with {@code extra}, the variables the user adds and the
+   * project's JDK, over all; a {@code JAVA_HOME} in {@code extra} also puts its {@code bin} first
+   * on the {@code PATH} (ADR 0132), so {@code java} is the JDK {@code JAVA_HOME} names.
+   */
   public static Map<String, String> environment(
       Map<String, String> inherited, Map<String, String> login, Map<String, String> extra) {
     var out = new HashMap<>(environment(inherited, login));
     out.putAll(extra);
+    var java = extra.get("JAVA_HOME");
+    if (java != null && !java.isBlank()) {
+      var key =
+          out.keySet().stream()
+              .filter(k -> k.equalsIgnoreCase("PATH"))
+              .findFirst()
+              .or(() ->
+                  inherited.keySet().stream().filter(k -> k.equalsIgnoreCase("PATH")).findFirst());
+      var bin = Path.of(java.strip()).resolve("bin").toString();
+      var path = key.map(k -> out.getOrDefault(k, inherited.getOrDefault(k, ""))).orElse("");
+      out.put(key.orElse("PATH"), path.isEmpty() ? bin : bin + File.pathSeparator + path);
+    }
     return Map.copyOf(out);
   }
 

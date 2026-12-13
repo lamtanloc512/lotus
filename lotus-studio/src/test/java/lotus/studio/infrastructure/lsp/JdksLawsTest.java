@@ -94,4 +94,23 @@ class JdksLawsTest {
     assertThat(Jdks.order("25.0.10", "25.0.4")).isPositive();
     assertThat(Jdks.version("IMPLEMENTOR=\"x\"\nJAVA_VERSION=\"25.0.4\"\n")).contains("25.0.4");
   }
+
+  @Property(tries = 300)
+  void thePreferredJdkStandsForItsEnvironmentAndIsTheOneDefault(
+      @ForAll("jdks") List<Jdks.Jdk> jdks) {
+    net.jqwik.api.Assume.that(!jdks.isEmpty());
+    var preferred = jdks.getFirst();
+    var runtimes = Jdks.runtimes(jdks, java.util.Optional.of(preferred.home()));
+    int defaults = 0;
+    for (var r : runtimes) {
+      var o = r.getAsJsonObject();
+      if (o.has("default")) {
+        defaults++;
+        assertThat(o.get("path").getAsString()).isEqualTo(preferred.home().toString());
+      }
+    }
+    assertThat(defaults).isEqualTo(1);
+    assertThat(Jdks.runtimes(jdks, java.util.Optional.of(Path.of("/elsewhere"))))
+        .isEqualTo(Jdks.runtimes(jdks));
+  }
 }
