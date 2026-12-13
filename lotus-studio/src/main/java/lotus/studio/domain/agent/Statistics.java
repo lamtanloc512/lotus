@@ -700,6 +700,65 @@ public final class Statistics {
     return new Turn(number, first, last, request, steps, tally, figures);
   }
 
+  /**
+   * The figures of a whole session, its {@code turns}' together as a turn's are its steps': the
+   * last reported context and cached part, the output and times summed when every turn has them,
+   * the first token of the first turn, the tool and total times summed (ADR 0134).
+   */
+  public static Figures across(List<Turn> turns) {
+    if (turns.isEmpty()) {
+      return Figures.NONE;
+    }
+    Optional<Integer> context = Optional.empty();
+    Optional<Integer> cached = Optional.empty();
+    var tools = Span.NONE;
+    var total = Span.NONE;
+    for (var turn : turns) {
+      context = turn.figures().context().isPresent() ? turn.figures().context() : context;
+      cached = turn.figures().cached().isPresent() ? turn.figures().cached() : cached;
+      tools = tools.plus(turn.figures().tools());
+      total = total.plus(turn.figures().total());
+    }
+    return new Figures(
+        context,
+        cached,
+        every(turns, x -> x.figures().output().map(Integer::longValue)).map(Long::intValue),
+        turns.getFirst().figures().firstToken(),
+        every(turns, x -> x.figures().model().map(Duration::toMillis)).map(Duration::ofMillis),
+        every(turns, x -> x.figures().streaming().map(Duration::toMillis)).map(Duration::ofMillis),
+        tools,
+        total);
+  }
+
+  /**
+   * The context of {@code steps} summed over the first {@code upTo} of them, when each of those has
+   * one: the tokens sent in all (ADR 0134).
+   */
+  public static Optional<Integer> cumulative(List<Step> steps, int upTo) {
+    if (upTo <= 0) {
+      return Optional.empty();
+    }
+    return every(
+            steps.subList(0, Math.min(upTo, steps.size())),
+            s -> s.figures().context().map(Integer::longValue))
+        .map(v -> (int) Math.min(Integer.MAX_VALUE, v));
+  }
+
+  private static <T> Optional<Long> every(List<T> xs, Function<T, Optional<Long>> f) {
+    if (xs.isEmpty()) {
+      return Optional.empty();
+    }
+    long total = 0;
+    for (var x : xs) {
+      var v = f.apply(x);
+      if (v.isEmpty()) {
+        return Optional.empty();
+      }
+      total += v.get();
+    }
+    return Optional.of(total);
+  }
+
   /** The sum of {@code f} over {@code steps}, when every step has it. */
   private static Optional<Long> sum(List<Step> steps, Function<Step, Optional<Long>> f) {
     long total = 0;

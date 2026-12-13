@@ -86,6 +86,18 @@ class OutlineHandlerTest {
   }
 
   @Example
+  void searchingSetsTheQueryAndLeavingItShowsEverythingAgain() {
+    var s = open();
+    var searching = handler.update(s, new OutlineMessage.Search("b"));
+    assertThat(searching.state().outlinePage().query()).isEqualTo("b");
+    assertThat(searching.state().outlinePage().shown()).isEqualTo(s.outlinePage().shown());
+    assertThat(searching.state().outlinePage().collapsed()).isEqualTo(s.outlinePage().collapsed());
+    assertThat(searching.cmd()).isInstanceOf(Cmd.None.class);
+    var cleared = handler.update(searching.state(), new OutlineMessage.Search(""));
+    assertThat(cleared.state().outlinePage().query()).isEmpty();
+  }
+
+  @Example
   void collapseAllFoldsTheHoldersAndExpandAllUnfolds() {
     var folded = handler.update(open(), new OutlineMessage.FoldAll(true)).state();
     assertThat(folded.outlinePage().collapsed()).containsExactlyInAnyOrder("A", "C");

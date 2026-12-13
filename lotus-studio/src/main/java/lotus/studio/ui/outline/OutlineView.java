@@ -24,9 +24,10 @@ import lotus.studio.ui.lsp.SymbolsView;
 
 /**
  * The sidebar's Outline page: a header with the shown file's name and the buttons that fold and
- * unfold every symbol, then the file's symbols as a tree (the one the caret is in marked, a press
- * going to one, a chevron or a double press folding one), or what there is to say instead. Pure
- * view.
+ * unfold every symbol, a search field filtering the symbols to those holding the text (and the
+ * ancestors holding them), then the file's symbols as a tree (the one the caret is in marked, a
+ * press going to one, a chevron or a double press folding one), or what there is to say instead.
+ * Pure view.
  */
 public final class OutlineView {
 
@@ -82,9 +83,24 @@ public final class OutlineView {
           };
       return ui.column(header, said(k, why));
     }
+    var search =
+        ui.row(
+                k.input(
+                        s.outlinePage().query(),
+                        "Filter symbols",
+                        OutlineMessage.Search::new,
+                        true,
+                        Kit.Size.SM,
+                        "Filter symbols")
+                    .grow(1))
+            .padding(Insets.symmetric(t.space(1), t.space(3)));
     var caret = Lsp.pos(d.text(), d.caret().index());
     var here = OutlineRules.current(symbols, caret).orElse(null);
-    var rows = OutlinePage.rows(symbols, s.outlinePage().collapsed());
+    var rows = OutlinePage.rows(symbols, s.outlinePage().collapsed(), s.outlinePage().query());
+    if (rows.isEmpty()) {
+      return ui.column(
+          header, search, said(k, "No symbols match \"" + s.outlinePage().query().strip() + "\"."));
+    }
     var o = s.inUse().options();
     int step = o.integer("outline_panel.indent_size");
     boolean lines = o.text("outline_panel.indent_guides.show").equals("always");
@@ -128,7 +144,7 @@ public final class OutlineView {
             .grow(1)
             .scrollY()
             .access(Access.of(Role.TREE).label("Outline of " + name));
-    return ui.column(header, list).grow(1);
+    return ui.column(header, search, list).grow(1);
   }
 
   private static Node<Message> said(Kit<Message> k, String text) {

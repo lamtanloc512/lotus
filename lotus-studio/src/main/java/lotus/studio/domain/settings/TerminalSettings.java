@@ -205,7 +205,8 @@ final class TerminalSettings {
             t,
             "Behavior",
             "Open links in mouse mode",
-            "⌘-click opens a link" + " also while a program takes the mouse, as vim and tmux do.",
+            "⌘-click (Ctrl-click on Linux and Windows) opens a link also while a program takes the"
+                + " mouse, as vim and tmux do.",
             true),
         choice(
             BELL,

@@ -20,6 +20,7 @@ import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.QuestionCard;
+import lotus.studio.ui.KeyLabels;
 
 /**
  * The card on which the user answers the agent's questions, and what the transcript says they
@@ -41,7 +42,7 @@ public final class QuestionCardView {
   static final String SUBMIT = "Submit", SKIP = "Skip";
 
   /** The hint at the card's foot. */
-  static final String HINT = "↑↓ move · ↩ choose · ⌘↩ submit";
+  static final String HINT = "↑↓ move · ↩ choose · " + KeyLabels.of("mod-enter") + " submit";
 
   /**
    * The keys an empty composer hands the card: the arrows, Return for the row's option and the

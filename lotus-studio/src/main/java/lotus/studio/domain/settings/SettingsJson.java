@@ -64,6 +64,21 @@ public final class SettingsJson {
     return values;
   }
 
+  /**
+   * The settings file {@code text} with {@code key} set to {@code value}, or taken out when {@code
+   * value} is blank. Law ({@code SettingsJsonLawsTest}): reading it gives every value {@code text}
+   * gave but {@code key}'s, and {@code value} for {@code key} when it is one the setting allows.
+   */
+  public static String with(String text, String key, String value) {
+    var values = new LinkedHashMap<>(read(text).values());
+    if (value.isBlank()) {
+      values.remove(key);
+    } else {
+      values.put(key, value);
+    }
+    return "// This project's Lotus Studio settings, laid over the user's.\n" + json(values) + "\n";
+  }
+
   /** Whether the files {@code a} and {@code b} set the same values, whatever their layout. */
   public static boolean same(String a, String b) {
     return read(a).values().equals(read(b).values());

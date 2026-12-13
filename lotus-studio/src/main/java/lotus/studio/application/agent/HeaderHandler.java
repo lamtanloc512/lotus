@@ -15,6 +15,7 @@ import lotus.studio.application.files.CopyText;
 import lotus.studio.application.toasts.Notify;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.Detail;
 import lotus.studio.domain.agent.HeaderMessage;
 import lotus.studio.domain.agent.Inspect;
 import lotus.studio.domain.agent.SessionHeader;
@@ -101,6 +102,29 @@ public final class HeaderHandler implements Handler<HeaderMessage> {
                   inspect(s, i.opened(Optional.of(new Inspect.Opened(session, item)))),
                   session,
                   reading(s, session).tab(SessionHeader.Tab.CHAT)));
+      case HeaderMessage.Table(var option, var on) ->
+          Next.of(inspect(s, i.statistics(i.statistics().with(option, on))));
+      case HeaderMessage.Pick(var session, var key) -> {
+        var was = i.picked();
+        yield Next.of(
+            inspect(
+                s,
+                i.picked(
+                    was.isPresent()
+                            && was.get().session().equals(session)
+                            && was.get().key().equals(key)
+                        ? Optional.empty()
+                        : Optional.of(
+                            new Detail.Picked(
+                                session,
+                                key,
+                                was.map(Detail.Picked::pane).orElse(Detail.Pane.SUMMARY))))));
+      }
+      case HeaderMessage.Pane(var pane) ->
+          Next.of(
+              inspect(
+                  s, i.picked(i.picked().map(p -> new Detail.Picked(p.session(), p.key(), pane)))));
+      case HeaderMessage.Unpick() -> Next.of(inspect(s, i.picked(Optional.empty())));
       case HeaderMessage.Fold(var session, var turn) -> {
         var f = i.statistics();
         var flipped = new HashSet<>(f.flipped());
@@ -108,7 +132,7 @@ public final class HeaderHandler implements Handler<HeaderMessage> {
         if (!flipped.remove(k)) {
           flipped.add(k);
         }
-        yield Next.of(inspect(s, i.statistics(new Inspect.Figures(flipped, f.all()))));
+        yield Next.of(inspect(s, i.statistics(f.folds(flipped, f.all()))));
       }
       case HeaderMessage.ExpandAll(var session, var open) -> {
         var f = i.statistics();
@@ -120,7 +144,7 @@ public final class HeaderHandler implements Handler<HeaderMessage> {
         } else {
           all.remove(session);
         }
-        yield Next.of(inspect(s, i.statistics(new Inspect.Figures(flipped, all))));
+        yield Next.of(inspect(s, i.statistics(f.folds(flipped, all))));
       }
     };
   }
@@ -157,8 +181,10 @@ public final class HeaderHandler implements Handler<HeaderMessage> {
         hidden
             ? new Inspect.Trail(Inspect.Trail.EMPTY.shown(), "", Optional.of(key), t.token() + 1)
             : new Inspect.Trail(t.shown(), t.query(), Optional.of(key), t.token() + 1);
+    var pane = i.picked().map(Detail.Picked::pane).orElse(Detail.Pane.SUMMARY);
+    var picked = new Detail.Picked(s.agent().session().id(), key, pane);
     return Next.of(
-        inspect(s, i.trajectory(next)),
+        inspect(s, i.trajectory(next).picked(Optional.of(picked))),
         Cmd.<Message>after(HeaderMessage.REVEALING, new HeaderMessage.Revealed(next.token())));
   }
 

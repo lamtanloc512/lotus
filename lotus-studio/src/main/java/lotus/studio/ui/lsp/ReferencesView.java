@@ -614,7 +614,7 @@ public final class ReferencesView {
     var id = tab.file();
     var syntax = m.look().syntax();
     var ink = ink(t, syntax.foreground().orElse(t.foreground()));
-    var code = EditorLook.face(t).lineHeight(1.45f).color(ink.text());
+    var code = EditorLook.face(m.inUse(), t).lineHeight(1.45f).color(ink.text());
     boolean compact = v.context() == 0;
     var chosen = References.current(v);
 
@@ -931,7 +931,7 @@ public final class ReferencesView {
                                   .maxLines(1)
                                   .noWrap(),
                               k.text(line, Type.SM)
-                                  .fontFamily(t.fonts().mono())
+                                  .fontFamily(codeFamily(m, t))
                                   .color(t.mutedForeground())
                                   .maxLines(1)
                                   .giveUp(1)
@@ -1026,7 +1026,7 @@ public final class ReferencesView {
       rows.add(usagesFile(m, g, k).key("file:" + g.file() + ":" + index));
       for (var h : g.hits()) {
         boolean chosen = index == selected;
-        var row = usagesRow(c, h, chosen, k);
+        var row = usagesRow(c, h, chosen, codeFamily(m, k.theme()), k);
         rows.add((chosen ? row.revealed() : row).key("at:" + index + (chosen ? "*" : "")));
         index++;
       }
@@ -1042,7 +1042,7 @@ public final class ReferencesView {
                 k.text("Usages of", Type.SM).color(t.mutedForeground()).noWrap(),
                 k.text(c.query().symbol().isEmpty() ? "symbol" : c.query().symbol(), Type.SM)
                     .fontWeight(FontWeight.SEMI_BOLD)
-                    .fontFamily(t.fonts().mono())
+                    .fontFamily(codeFamily(m, t))
                     .maxLines(1)
                     .giveUp(1),
                 k.text("(" + c.found() + ")", Type.SM).color(t.mutedForeground()).noWrap(),
@@ -1110,12 +1110,16 @@ public final class ReferencesView {
         .padding(Insets.of(0, t.space(4), 0, t.space(2)));
   }
 
+  /** The code font's family as the settings in {@code m} set it: the editor's. */
+  private static String codeFamily(Studio m, Theme t) {
+    return EditorLook.face(m.inUse(), t).fontFamily().orElse(t.fonts().mono());
+  }
+
   /** One usage: its line number, then its line with the symbol marked. */
   private static Node.Box<Message> usagesRow(
-      References.Choice c, References.Hit h, boolean chosen, Kit<Message> k) {
+      References.Choice c, References.Hit h, boolean chosen, String mono, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
-    var mono = t.fonts().mono();
     var cut = References.marked(References.lineOf(c.texts(), h), h, USAGES_CONTEXT);
     var before = k.text(cut.before(), Type.SM).fontFamily(mono).color(t.mutedForeground()).noWrap();
     var name =

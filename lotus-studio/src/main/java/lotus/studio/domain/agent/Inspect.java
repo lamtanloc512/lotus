@@ -15,24 +15,35 @@ import java.util.Set;
  * @param opened the item a row was pressed on, for the conversation to show ({@link
  *     HeaderMessage.Open}); empty once none was, or the conversation took it
  * @param carried what a request carries, while that dialog is open ({@link Carried})
+ * @param picked the Trajectory row whose detail shows beside the rows, and its pane (ADR 0133)
  */
 public record Inspect(
-    Trail trajectory, Figures statistics, Optional<Opened> opened, Optional<Carried> carried) {
+    Trail trajectory,
+    Figures statistics,
+    Optional<Opened> opened,
+    Optional<Carried> carried,
+    Optional<Detail.Picked> picked) {
 
   /** Nothing chosen: every row shown, no search, every turn folded. */
   public static final Inspect EMPTY =
-      new Inspect(Trail.EMPTY, Figures.EMPTY, Optional.empty(), Optional.empty());
+      new Inspect(Trail.EMPTY, Figures.EMPTY, Optional.empty(), Optional.empty(), Optional.empty());
 
   public Inspect {
     Objects.requireNonNull(trajectory, "trajectory");
     Objects.requireNonNull(statistics, "statistics");
     Objects.requireNonNull(opened, "opened");
     Objects.requireNonNull(carried, "carried");
+    Objects.requireNonNull(picked, "picked");
+  }
+
+  /** With {@code p} the row whose detail shows, or (empty) none. */
+  public Inspect picked(Optional<Detail.Picked> p) {
+    return new Inspect(trajectory, statistics, opened, carried, p);
   }
 
   /** With the dialog of what a request carries open as {@code c}, or (empty) shut. */
   public Inspect carried(Optional<Carried> c) {
-    return new Inspect(trajectory, statistics, opened, c);
+    return new Inspect(trajectory, statistics, opened, c, picked);
   }
 
   /**
@@ -79,14 +90,37 @@ public record Inspect(
    *
    * @param flipped the turns turned from how the session shows them, by {@link #key}
    * @param all the sessions whose turns all show their steps ("Expand all")
+   * @param totals whether a Total row ends the table
+   * @param delta whether each context shows what it grew by since the row before
+   * @param cumulative whether a context is summed over the steps up to it, else the latest call's
    */
-  public record Figures(Set<String> flipped, Set<String> all) {
+  public record Figures(
+      Set<String> flipped, Set<String> all, boolean totals, boolean delta, boolean cumulative) {
 
-    public static final Figures EMPTY = new Figures(Set.of(), Set.of());
+    public static final Figures EMPTY = new Figures(Set.of(), Set.of(), false, false, false);
 
     public Figures {
       flipped = Set.copyOf(flipped);
       all = Set.copyOf(all);
+    }
+
+    /** These folds with these options of the table. */
+    public Figures(Set<String> flipped, Set<String> all) {
+      this(flipped, all, false, false, false);
+    }
+
+    /** The same folds and options, {@code option} set to {@code on}. */
+    public Figures with(HeaderMessage.Option option, boolean on) {
+      return switch (option) {
+        case TOTALS -> new Figures(flipped, all, on, delta, cumulative);
+        case DELTA -> new Figures(flipped, all, totals, on, cumulative);
+        case CUMULATIVE -> new Figures(flipped, all, totals, delta, on);
+      };
+    }
+
+    /** The same options with these folds. */
+    public Figures folds(Set<String> flipped, Set<String> all) {
+      return new Figures(flipped, all, totals, delta, cumulative);
     }
 
     /** Whether turn {@code turn} of session {@code session} shows its steps. */
@@ -101,14 +135,14 @@ public record Inspect(
   }
 
   public Inspect trajectory(Trail s) {
-    return new Inspect(s, statistics, opened, carried);
+    return new Inspect(s, statistics, opened, carried, picked);
   }
 
   public Inspect statistics(Figures s) {
-    return new Inspect(trajectory, s, opened, carried);
+    return new Inspect(trajectory, s, opened, carried, picked);
   }
 
   public Inspect opened(Optional<Opened> o) {
-    return new Inspect(trajectory, statistics, o, carried);
+    return new Inspect(trajectory, statistics, o, carried, picked);
   }
 }

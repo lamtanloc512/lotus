@@ -17,9 +17,83 @@
 #include "MouseButtonX11.hh"
 #include "StringUTF16.hh"
 #include <algorithm>
+#include <cmath>
 #include "Log.hh"
 
 using namespace jwm;
+
+namespace {
+
+// Resamples a cursor image to `targetWidth` pixels (the height keeps the aspect, the hotspot scales with
+// it), or returns nullptr when it cannot. A theme need not ship the size the desktop environment asks for
+// (Capitaine Cursors begins at 32 for a request of 24), and libXcursor then hands back the next larger
+// image: a Wayland compositor scales that image to the asked size, but XWayland shows an X11 cursor at its
+// pixmap size, so the pointer would be larger over a JWM window than over the desktop's own windows.
+XcursorImage* scaleCursorImage(XcursorImage* image, int targetWidth) {
+    if (image == nullptr || targetWidth <= 0 || image->width == targetWidth) {
+        return nullptr;
+    }
+    int srcW = image->width;
+    int srcH = image->height;
+    int dstW = targetWidth;
+    int dstH = std::max(1, (int)std::lround(dstW * (double)srcH / srcW));
+    XcursorImage* scaled = XcursorImageCreate(dstW, dstH);
+    if (scaled == nullptr || scaled->pixels == nullptr) {
+        XcursorImageDestroy(scaled);
+        return nullptr;
+    }
+    scaled->delay = image->delay;
+    auto sample = [&](double cx, double cy, double out[4]) {
+        cx = std::min(std::max(cx, 0.0), (double)(srcW - 1));
+        cy = std::min(std::max(cy, 0.0), (double)(srcH - 1));
+        int x0 = (int)std::floor(cx);
+        int y0 = (int)std::floor(cy);
+        int x1 = std::min(x0 + 1, srcW - 1);
+        int y1 = std::min(y0 + 1, srcH - 1);
+        double fx = cx - x0;
+        double fy = cy - y0;
+        out[0] = out[1] = out[2] = out[3] = 0.0;
+        const int xs[2] = {x0, x1};
+        const int ys[2] = {y0, y1};
+        const double wx[2] = {1.0 - fx, fx};
+        const double wy[2] = {1.0 - fy, fy};
+        for (int j = 0; j < 2; ++j) {
+            for (int i = 0; i < 2; ++i) {
+                double w = wx[i] * wy[j];
+                if (w == 0.0) {
+                    continue;
+                }
+                XcursorPixel p = image->pixels[ys[j] * srcW + xs[i]];
+                double a = (double)((p >> 24) & 0xff);
+                out[0] += w * a;
+                out[1] += w * ((double)((p >> 16) & 0xff) * a / 255.0);
+                out[2] += w * ((double)((p >> 8) & 0xff) * a / 255.0);
+                out[3] += w * ((double)(p & 0xff) * a / 255.0);
+            }
+        }
+    };
+    for (int y = 0; y < dstH; ++y) {
+        for (int x = 0; x < dstW; ++x) {
+            double premult[4];
+            sample((x + 0.5) * (double)srcW / dstW - 0.5, (y + 0.5) * (double)srcH / dstH - 0.5, premult);
+            double a = premult[0];
+            auto unpremult = [&](double c) {
+                long v = a > 0.0 ? std::lround(c * 255.0 / a) : 0;
+                return (int)std::min<long>(255, std::max<long>(0, v));
+            };
+            scaled->pixels[y * dstW + x] =
+                ((XcursorPixel)std::min<long>(255, std::max<long>(0, std::lround(a))) << 24) |
+                ((XcursorPixel)unpremult(premult[1]) << 16) |
+                ((XcursorPixel)unpremult(premult[2]) << 8) |
+                (XcursorPixel)unpremult(premult[3]);
+        }
+    }
+    scaled->xhot = std::min(dstW - 1, std::max(0, (int)std::lround(image->xhot * (double)dstW / srcW)));
+    scaled->yhot = std::min(dstH - 1, std::max(0, (int)std::lround(image->yhot * (double)dstH / srcH)));
+    return scaled;
+}
+
+} // namespace
 
 int WindowManagerX11::_xerrorhandler(Display* dsp, XErrorEvent* error) {
     char errorstring[0x100];
@@ -151,31 +225,44 @@ WindowManagerX11::WindowManagerX11():
     {
         const char* themeName = XcursorGetTheme(display);
         int defaultSize = themeName != nullptr ? XcursorGetDefaultSize(display) : 0;
-        auto loadCursor = [&](const char* name, unsigned alternativeId) {
+        // themes disagree on cursor names (Capitaine Cursors has no "ns-resize"/"ew-resize", only
+        // "size_ver"/"size_hor"); try each name in turn before the server's font cursor, whose bitmap
+        // glyphs are another style at another size
+        auto loadCursor = [&](std::initializer_list<const char*> names, unsigned alternativeId) {
             if (themeName) {
-                auto image = XcursorLibraryLoadImage(name, themeName, defaultSize);
-                if (image) {
-                    auto cursor = XcursorImageLoadCursor(display, image);
-                    XcursorImageDestroy(image);
-                    return cursor;
-                } 
+                for (const char* name : names) {
+                    auto image = XcursorLibraryLoadImage(name, themeName, defaultSize);
+                    if (image) {
+                        if (auto scaled = scaleCursorImage(image, defaultSize)) {
+                            XcursorImageDestroy(image);
+                            image = scaled;
+                        }
+                        auto cursor = XcursorImageLoadCursor(display, image);
+                        XcursorImageDestroy(image);
+                        return cursor;
+                    }
+                }
             }
 
             // fallback to non-theme cursor
             return XCreateFontCursor(display, alternativeId);
         };
         
-        _cursors[static_cast<int>(jwm::MouseCursor::ARROW         )] = loadCursor("default"     , XC_left_ptr           );
-        _cursors[static_cast<int>(jwm::MouseCursor::CROSSHAIR     )] = loadCursor("crosshair"   , XC_crosshair          );
-        _cursors[static_cast<int>(jwm::MouseCursor::HELP          )] = loadCursor("help"        , XC_question_arrow     );
-        _cursors[static_cast<int>(jwm::MouseCursor::POINTING_HAND )] = loadCursor("pointer"     , XC_hand2              );
-        _cursors[static_cast<int>(jwm::MouseCursor::IBEAM         )] = loadCursor("text"        , XC_xterm              );
-        _cursors[static_cast<int>(jwm::MouseCursor::NOT_ALLOWED   )] = loadCursor("not-allowed" , XC_pirate             );
-        _cursors[static_cast<int>(jwm::MouseCursor::WAIT          )] = loadCursor("watch"       , XC_watch              );
-        _cursors[static_cast<int>(jwm::MouseCursor::RESIZE_NS     )] = loadCursor("ns-resize"   , XC_sb_v_double_arrow  );
-        _cursors[static_cast<int>(jwm::MouseCursor::RESIZE_WE     )] = loadCursor("ew-resize"   , XC_sb_h_double_arrow  );
-        _cursors[static_cast<int>(jwm::MouseCursor::RESIZE_NESW   )] = loadCursor("nesw-resize" , XC_hand2              );
-        _cursors[static_cast<int>(jwm::MouseCursor::RESIZE_NWSE   )] = loadCursor("nwse-resize" , XC_hand2              );
+        _cursors[static_cast<int>(jwm::MouseCursor::ARROW         )] = loadCursor({"default"}     , XC_left_ptr           );
+        _cursors[static_cast<int>(jwm::MouseCursor::CROSSHAIR     )] = loadCursor({"crosshair"}   , XC_crosshair          );
+        _cursors[static_cast<int>(jwm::MouseCursor::HELP          )] = loadCursor({"help"}        , XC_question_arrow     );
+        _cursors[static_cast<int>(jwm::MouseCursor::POINTING_HAND )] = loadCursor({"pointer"}     , XC_hand2              );
+        _cursors[static_cast<int>(jwm::MouseCursor::IBEAM         )] = loadCursor({"text"}        , XC_xterm              );
+        _cursors[static_cast<int>(jwm::MouseCursor::NOT_ALLOWED   )] = loadCursor({"not-allowed"} , XC_pirate             );
+        _cursors[static_cast<int>(jwm::MouseCursor::WAIT          )] = loadCursor({"watch"}       , XC_watch              );
+        _cursors[static_cast<int>(jwm::MouseCursor::RESIZE_NS     )] = loadCursor({"ns-resize", "size_ver"}   , XC_sb_v_double_arrow  );
+        _cursors[static_cast<int>(jwm::MouseCursor::RESIZE_WE     )] = loadCursor({"ew-resize", "size_hor"}   , XC_sb_h_double_arrow  );
+        _cursors[static_cast<int>(jwm::MouseCursor::RESIZE_NESW   )] = loadCursor({"nesw-resize", "size_fdiag"}, XC_hand2              );
+        _cursors[static_cast<int>(jwm::MouseCursor::RESIZE_NWSE   )] = loadCursor({"nwse-resize", "size_bdiag"}, XC_hand2              );
+
+        // the cursor a new window is created with: without one it shows the server's own (unscaled)
+        // cursor until the first shape change defines one, the Java side treating ARROW as already set
+        x11SWA.cursor = _cursors[static_cast<int>(jwm::MouseCursor::ARROW)];
     }
 }
 
@@ -308,7 +395,7 @@ void WindowManagerX11::mouseUpdate(WindowX11* myWindow) {
     int mouseX, mouseY;
     unsigned mask;
     XQueryPointer(display, myWindow->_x11Window, &unused1, &unused1, &unused2, &unused2, &mouseX, &mouseY, &mask);
-    
+
     if (lastMousePosX == mouseX && lastMousePosY == mouseY) return;
     lastMousePosX = mouseX;
     lastMousePosY = mouseY;
@@ -378,6 +465,17 @@ void WindowManagerX11::_processXEvent(XEvent& ev) {
                             break;
                         }
 
+                        // a move or resize this window grabbed itself: follow the pointer here and
+                        // keep the motion out of Java, whose frame per motion is the lag being avoided
+                        if (myWindow->_draggingMove) {
+                            myWindow->dragMoveTo((int)deviceEvent->root_x, (int)deviceEvent->root_y);
+                            break;
+                        }
+                        if (myWindow->_resizing != 0) {
+                            myWindow->dragResizeTo((int)deviceEvent->root_x, (int)deviceEvent->root_y);
+                            break;
+                        }
+
                         if (myWindow->_layer) {
                             myWindow->_layer->makeCurrent();
                         }
@@ -438,6 +536,18 @@ void WindowManagerX11::_processXEvent(XEvent& ev) {
                             mouseUpdate(myWindow);
                         }
 
+                        // after the dispatch, as in the core MotionNotify case: an edge cursor beats
+                        // the shape the program just set for this same motion
+                        {
+                            bool pressed = false;
+                            for (int i = 0; i < deviceEvent->buttons.mask_len * 8 && !pressed; ++i) {
+                                pressed = XIMaskIsSet(deviceEvent->buttons.mask, i);
+                            }
+                            if (!pressed) {
+                                myWindow->edgeCursorAt((int)deviceEvent->event_x, (int)deviceEvent->event_y);
+                            }
+                        }
+
                         break;
                     }
                 }
@@ -473,11 +583,15 @@ void WindowManagerX11::_processXEvent(XEvent& ev) {
                 myWindow->_posX = posX;
                 myWindow->_posY = posY;
 
-                jwm::JNILocal<jobject> eventMove(
-                    app.getJniEnv(),
-                    EventWindowMove::make(app.getJniEnv(), posX, posY)
-                );
-                myWindow->dispatch(eventMove.get()); 
+                if (myWindow->_draggingMove || myWindow->_resizing != 0) {
+                    myWindow->_movePending = true;
+                } else {
+                    jwm::JNILocal<jobject> eventMove(
+                        app.getJniEnv(),
+                        EventWindowMove::make(app.getJniEnv(), posX, posY)
+                    );
+                    myWindow->dispatch(eventMove.get());
+                }
             }
 
             if (ev.xconfigure.width != myWindow->_width || ev.xconfigure.height != myWindow->_height)
@@ -485,6 +599,16 @@ void WindowManagerX11::_processXEvent(XEvent& ev) {
                 except = myWindow;
                 myWindow->_width = ev.xconfigure.width;
                 myWindow->_height = ev.xconfigure.height;
+                if (myWindow->_resizing != 0) {
+                    // mid-drag: record the size and relayout at most twenty times a second (the
+                    // compositor does not stretch an override-redirect buffer along, so the content
+                    // would stay at its old size in a corner), and once on release (endDrag)
+                    myWindow->_resizePending = true;
+                    if (myWindow->resizeDispatchDue()) {
+                        myWindow->dispatchPendingResize();
+                    }
+                    break;
+                }
                 jwm::JNILocal<jobject> eventWindowResize(app.getJniEnv(), EventWindowResize::make(app.getJniEnv(), ev.xconfigure.width, ev.xconfigure.height, ev.xconfigure.width, ev.xconfigure.height));
                 myWindow->dispatch(eventWindowResize.get());
 
@@ -523,12 +647,28 @@ void WindowManagerX11::_processXEvent(XEvent& ev) {
         }
 
         case MotionNotify: { // mouse move
+            if (myWindow->_draggingMove) {
+                myWindow->dragMoveTo(ev.xmotion.x_root, ev.xmotion.y_root);
+                break;
+            }
+            if (myWindow->_resizing != 0) {
+                myWindow->dragResizeTo(ev.xmotion.x_root, ev.xmotion.y_root);
+                break;
+            }
             mouseUpdate(myWindow);
+            // after the dispatch: a shape the program sets for this same motion (leaving a text
+            // field for a corner, say) must not overwrite the edge cursor it ends on
+            if ((ev.xmotion.state & (Button1Mask | Button2Mask | Button3Mask | Button4Mask | Button5Mask)) == 0) {
+                myWindow->edgeCursorAt(ev.xmotion.x, ev.xmotion.y);
+            }
             break;
         }
 
         case ButtonPress: { // mouse down
             uint32_t button = ev.xbutton.button;
+            if (button == 1 && myWindow->beginResizeAt(ev.xbutton.x, ev.xbutton.y, ev.xbutton.x_root, ev.xbutton.y_root)) {
+                break;
+            }
             if (MouseButtonX11::isButton(button)) {
                 jwm::JNILocal<jobject> eventButton(
                     app.getJniEnv(),
@@ -548,6 +688,10 @@ void WindowManagerX11::_processXEvent(XEvent& ev) {
 
         case ButtonRelease: { // mouse up
             uint32_t button = ev.xbutton.button;
+            if (button == 1 && myWindow->isDragging()) {
+                myWindow->endDrag();
+                break;
+            }
             if (MouseButtonX11::isButton(button)) {
                 jwm::JNILocal<jobject> eventButton(
                     app.getJniEnv(),

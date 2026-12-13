@@ -24,6 +24,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.git.ConflictView;
 import lotus.studio.domain.merges.MergesMessage;
 import lotus.studio.domain.syntax.Languages;
+import lotus.studio.ui.editor.EditorLook;
 
 /**
  * A merge conflict's two sides compared in a dialog over the window (ADR 0117): the file and how
@@ -40,7 +41,8 @@ public final class ConflictDialog {
   static final int MAX_LINES = 4000;
 
   /** The comparison last drawn, in which theme and colours, and what it drew. */
-  private record Drawn(ConflictView view, Theme theme, SyntaxTheme syntax, Node<Message> node) {}
+  private record Drawn(
+      ConflictView view, Theme theme, SyntaxTheme syntax, Style code, Node<Message> node) {}
 
   private static volatile Drawn last;
 
@@ -50,20 +52,23 @@ public final class ConflictDialog {
         .conflict()
         .map(v -> {
           var syntax = s.syntax();
+          var code = EditorLook.font(s.inUse(), k.theme());
           var drawn = last;
           if (drawn != null
               && drawn.view() == v
               && drawn.theme() == k.theme()
-              && drawn.syntax() == syntax) {
+              && drawn.syntax() == syntax
+              && drawn.code().equals(code)) {
             return drawn.node();
           }
-          var node = dialog(v, syntax, k);
-          last = new Drawn(v, k.theme(), syntax, node);
+          var node = dialog(v, syntax, code, k);
+          last = new Drawn(v, k.theme(), syntax, code, node);
           return node;
         });
   }
 
-  private static Node<Message> dialog(ConflictView v, SyntaxTheme syntax, Kit<Message> k) {
+  private static Node<Message> dialog(
+      ConflictView v, SyntaxTheme syntax, Style code, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var change = v.change();
@@ -77,11 +82,13 @@ public final class ConflictDialog {
     var summary =
         ui.row(
                 k.text("Current", Type.XS).color(t.success()),
-                k.text(v.ours(), Type.XS).fontFamily(t.fonts().mono()).color(t.mutedForeground()),
+                k.text(v.ours(), Type.XS)
+                    .fontFamily(code.fontFamily().orElse(t.fonts().mono()))
+                    .color(t.mutedForeground()),
                 k.text("against", Type.XS).color(t.mutedForeground()),
                 k.text("Incoming", Type.XS).color(t.info()),
                 k.text(v.theirs(), Type.XS)
-                    .fontFamily(t.fonts().mono())
+                    .fontFamily(code.fontFamily().orElse(t.fonts().mono()))
                     .color(t.mutedForeground())
                     .maxLines(1)
                     .grow(1))
@@ -95,7 +102,7 @@ public final class ConflictDialog {
                 k.separator(),
                 change.before().equals(change.after())
                     ? k.muted("Both sides are the same.")
-                    : diffView(change, syntax, k)
+                    : diffView(change, syntax, code, k)
                         .grow(1)
                         .scrollY()
                         .key("dialog-conflict-" + change.path()))
@@ -147,7 +154,8 @@ public final class ConflictDialog {
   }
 
   /** The hunks of {@code change}: each {@code @@} line, then its lines in syntax colours. */
-  private static Node.Box<Message> diffView(FileChange change, SyntaxTheme syntax, Kit<Message> k) {
+  private static Node.Box<Message> diffView(
+      FileChange change, SyntaxTheme syntax, Style code, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var lexer = Languages.highlighter(Languages.of(change.path()), syntax);
@@ -157,7 +165,7 @@ public final class ConflictDialog {
     for (var hunk : change.hunks()) {
       var title =
           k.text("@@ −" + hunk.oldStart() + " +" + hunk.newStart() + " @@", Type.XS)
-              .fontFamily(t.fonts().mono())
+              .fontFamily(code.fontFamily().orElse(t.fonts().mono()))
               .color(t.info());
       out.add(
           ui.row(title, ui.spacer(), ui.row())
@@ -166,7 +174,8 @@ public final class ConflictDialog {
               .background(t.info().withAlpha(0.10))
               .key("h" + index++));
       var lines = hunk.lines();
-      var rendered = rows(lines.subList(0, Math.min(lines.size(), remaining)), lexer, syntax, k);
+      var rendered =
+          rows(lines.subList(0, Math.min(lines.size(), remaining)), lexer, syntax, code, k);
       for (var row : rendered) {
         out.add(row.key("l" + index++));
       }
@@ -184,10 +193,15 @@ public final class ConflictDialog {
    * and new line numbers and a line saying how many more there are.
    */
   public static Node.Box<Message> preview(
-      String fileName, List<Diff.Line> lines, SyntaxTheme syntax, int max, Kit<Message> k) {
+      String fileName,
+      List<Diff.Line> lines,
+      SyntaxTheme syntax,
+      Style code,
+      int max,
+      Kit<Message> k) {
     var lexer = Languages.highlighter(Languages.of(fileName), syntax);
     var out = new ArrayList<Node.Keyed<Message>>();
-    var rendered = rows(lines.subList(0, Math.min(lines.size(), max)), lexer, syntax, k);
+    var rendered = rows(lines.subList(0, Math.min(lines.size(), max)), lexer, syntax, code, k);
     int i = 0;
     for (var row : rendered) {
       out.add(row.key(i++));
@@ -203,9 +217,18 @@ public final class ConflictDialog {
         .clip();
   }
 
+  /**
+   * The rows of {@code lines}, a diff of {@code fileName}'s text, in syntax colours and the code
+   * font {@code code}, with the old and new line numbers: as the editor draws the same text.
+   */
+  public static List<Node.Box<Message>> lines(
+      String fileName, List<Diff.Line> lines, SyntaxTheme syntax, Style code, Kit<Message> k) {
+    return rows(lines, Languages.highlighter(Languages.of(fileName), syntax), syntax, code, k);
+  }
+
   /** Diff rows in syntax colours, the lexer's state kept apart on the old and new sides. */
   private static List<Node.Box<Message>> rows(
-      List<Diff.Line> lines, Highlighter lexer, SyntaxTheme syntax, Kit<Message> k) {
+      List<Diff.Line> lines, Highlighter lexer, SyntaxTheme syntax, Style code, Kit<Message> k) {
     int before = Highlighter.START;
     int after = Highlighter.START;
     var rows = new ArrayList<Node.Box<Message>>();
@@ -221,16 +244,16 @@ public final class ConflictDialog {
       if (line.kind() != Diff.Kind.REMOVED) {
         after = tokens.end();
       }
-      rows.add(diffLine(line, code(source, tokens.tokens(), ink, k), k));
+      rows.add(diffLine(line, code(source, tokens.tokens(), ink, code, k), code, k));
     }
     return List.copyOf(rows);
   }
 
   private static Node<Message> code(
-      String source, List<Highlighter.Token> tokens, Color ink, Kit<Message> k) {
+      String source, List<Highlighter.Token> tokens, Color ink, Style code, Kit<Message> k) {
     if (tokens.isEmpty()) {
-      return k.text(source, Type.XS)
-          .fontFamily(k.theme().fonts().mono())
+      return k.text(source.isEmpty() ? " " : source, Type.XS)
+          .style(code)
           .color(ink)
           .maxLines(1)
           .grow(1);
@@ -239,32 +262,30 @@ public final class ConflictDialog {
     int from = 0;
     for (var token : tokens) {
       if (from < token.start()) {
-        parts.add(run(source.substring(from, token.start()), ink, Style.empty(), k).key(from));
+        parts.add(
+            run(source.substring(from, token.start()), ink, Style.empty(), code, k).key(from));
       }
       parts.add(
-          run(source.substring(token.start(), token.end()), ink, token.style(), k)
+          run(source.substring(token.start(), token.end()), ink, token.style(), code, k)
               .key(token.start()));
       from = token.end();
     }
     if (from < source.length()) {
-      parts.add(run(source.substring(from), ink, Style.empty(), k).key(from));
+      parts.add(run(source.substring(from), ink, Style.empty(), code, k).key(from));
     }
     return k.ui().row(parts).width(0).grow(1).clip();
   }
 
-  private static Node.Text<Message> run(String source, Color ink, Style style, Kit<Message> k) {
-    return k.text(source, Type.XS)
-        .fontFamily(k.theme().fonts().mono())
-        .color(ink)
-        .style(style)
-        .noWrap();
+  private static Node.Text<Message> run(
+      String source, Color ink, Style style, Style code, Kit<Message> k) {
+    return k.text(source, Type.XS).style(code).color(ink).style(style).noWrap();
   }
 
   /** A diff row: the old and new line numbers, the sign, then the code, on its tint. */
-  private static Node.Box<Message> diffLine(Diff.Line line, Node<Message> content, Kit<Message> k) {
+  private static Node.Box<Message> diffLine(
+      Diff.Line line, Node<Message> content, Style code, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
-    var mono = t.fonts().mono();
     var tint =
         switch (line.kind()) {
           case ADDED -> t.success().withAlpha(0.13);
@@ -283,19 +304,20 @@ public final class ConflictDialog {
           case REMOVED -> t.destructive();
           case SAME -> t.mutedForeground();
         };
-    var numbers = ui.row(number(line.oldLine(), k), number(line.newLine(), k)).gap(t.space(1));
-    var signed = k.text(sign, Type.XS).fontFamily(mono).color(ink).width(14);
+    var numbers =
+        ui.row(number(line.oldLine(), code, k), number(line.newLine(), code, k)).gap(t.space(1));
+    var signed = k.text(sign, Type.XS).style(code).color(ink).width(14);
     return ui.row(numbers, signed, content)
         .gap(t.space(1))
         .align(Align.CENTER)
-        .padding(Insets.symmetric(t.space(0.5f), t.space(3)))
+        .padding(Insets.symmetric(0, t.space(3)))
         .background(tint);
   }
 
-  private static Node.Text<Message> number(int line, Kit<Message> k) {
+  private static Node.Text<Message> number(int line, Style code, Kit<Message> k) {
     var t = k.theme();
     return k.text(line > 0 ? String.valueOf(line) : "", Type.XS)
-        .fontFamily(t.fonts().mono())
+        .style(code)
         .color(t.mutedForeground().withAlpha(0.7))
         .width(40);
   }

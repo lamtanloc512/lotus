@@ -23,6 +23,7 @@ import lotus.studio.domain.files.Libraries.Lib;
  * @param libraries each project's libraries, sorted ({@link Libraries#sorted})
  * @param shelves the {@link Shelf#id ids} of the External Libraries rows that are open
  * @param jdk what is known of the JDK the Java server compiles against (ADR 0100)
+ * @param runtimes the JDKs on this machine and the releases the builds require (ADR 0132)
  */
 public record Facts(
     Set<Path> modules,
@@ -30,11 +31,12 @@ public record Facts(
     Map<Path, Map<Path, Root>> declared,
     Map<Path, List<Lib>> libraries,
     Set<String> shelves,
-    Jdk.Known jdk) {
+    Jdk.Known jdk,
+    Runtimes runtimes) {
 
   /** Nothing known. */
   public static final Facts EMPTY =
-      new Facts(Set.of(), Map.of(), Map.of(), Map.of(), Set.of(), Jdk.UNKNOWN);
+      new Facts(Set.of(), Map.of(), Map.of(), Map.of(), Set.of(), Jdk.UNKNOWN, Runtimes.NONE);
 
   public Facts {
     modules = Set.copyOf(modules);
@@ -43,11 +45,19 @@ public record Facts(
     libraries = Map.copyOf(libraries);
     shelves = Set.copyOf(shelves);
     Objects.requireNonNull(jdk, "jdk");
+    Objects.requireNonNull(runtimes, "runtimes");
   }
 
   /** These facts with {@code k} known of the JDK. */
   public Facts jdk(Jdk.Known k) {
-    return new Facts(modules, names, declared, libraries, shelves, k);
+    return new Facts(modules, names, declared, libraries, shelves, k, runtimes);
+  }
+
+  /** These facts with {@code r} known of the JDKs and what the builds require. */
+  public Facts runtimes(Runtimes r) {
+    return r.equals(runtimes)
+        ? this
+        : new Facts(modules, names, declared, libraries, shelves, jdk, r);
   }
 
   /** These facts with {@code libs} as {@code project}'s; the same instance when they are. */
@@ -62,7 +72,7 @@ public record Facts(
     } else {
       out.put(project, List.copyOf(libs));
     }
-    return new Facts(modules, names, declared, out, shelves, jdk);
+    return new Facts(modules, names, declared, out, shelves, jdk, runtimes);
   }
 
   /** These facts with the External Libraries row {@code id} opened or closed. */
@@ -71,12 +81,14 @@ public record Facts(
     if (!out.remove(id)) {
       out.add(id);
     }
-    return new Facts(modules, names, declared, libraries, out, jdk);
+    return new Facts(modules, names, declared, libraries, out, jdk, runtimes);
   }
 
   /** These facts with every External Libraries row closed. */
   public Facts shut() {
-    return shelves.isEmpty() ? this : new Facts(modules, names, declared, libraries, Set.of(), jdk);
+    return shelves.isEmpty()
+        ? this
+        : new Facts(modules, names, declared, libraries, Set.of(), jdk, runtimes);
   }
 
   /** These facts with what a peek found of {@code folder}. */
@@ -95,7 +107,7 @@ public record Facts(
     if (!p.declared().isEmpty()) {
       roots.put(folder, p.declared());
     }
-    return new Facts(mods, named, roots, libraries, shelves, jdk);
+    return new Facts(mods, named, roots, libraries, shelves, jdk, runtimes);
   }
 
   /** Whether {@code path} is the folder of a library some project uses, or inside one. */

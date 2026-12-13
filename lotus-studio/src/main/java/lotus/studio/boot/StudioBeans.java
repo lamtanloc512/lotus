@@ -164,8 +164,9 @@ final class StudioBeans {
   }
 
   /**
-   * The window's title, size and colours; on macOS the view draws the title bar, the window buttons
-   * sitting over its left end.
+   * The window's title, size and colours; on macOS and Linux the view draws the title bar — the
+   * window buttons over its left end on macOS, the caption buttons in it on Linux, where the window
+   * manager's decorations are gone.
    */
   @Produces
   @Dependent
@@ -175,7 +176,7 @@ final class StudioBeans {
     var options =
         WindowOptions.of(w.title(), Size.of(w.width(), w.height()))
             .colors(theme.background(), theme.foreground(), theme.ring());
-    return Platform.current() == Platform.MAC
+    return Platform.current() != Platform.WINDOWS
         ? options.titlebar(WindowOptions.Titlebar.DRAWN)
         : options;
   }

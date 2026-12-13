@@ -71,8 +71,10 @@ các file agent thì không khởi động lại language server.
 
 **Model của provider được đưa ra để chọn.** `Access` mang theo các model mà provider liệt kê (danh
 sách riêng của Claude Code, Codex và OpenCode, của dịch vụ thì qua `Catalog` bằng key của nó), và mục
-AI đưa ra tối đa bốn mươi model dưới dạng nút; bấm thì ghi model đó vào thiết lập Model, với công cụ
-dòng lệnh thì có thêm model mặc định của nó (Model để trống). Khi provider chưa liệt kê model nào
+AI đưa chúng ra dưới dạng một ô chọn (model đang dùng và một mũi tên; bấm thì mở
+`ContextMenu.ModelChoice`, một menu đủ mọi model, cuộn được khi dài, model đang dùng được đánh dấu);
+chọn thì ghi model đó vào thiết lập Model, với công cụ dòng lệnh thì có thêm model mặc định của nó
+(Model để trống). Khi provider chưa liệt kê model nào
 (dịch vụ chưa có key, công cụ dòng lệnh chưa được hỏi), mục này đưa ra `Access.suggested` thay vào,
 ghi rõ là gợi ý: các model mới nhất của Anthropic và OpenAI, các alias của Claude Code, còn Codex và
 OpenCode thì không có, vì tên model của chúng tùy theo tài khoản.

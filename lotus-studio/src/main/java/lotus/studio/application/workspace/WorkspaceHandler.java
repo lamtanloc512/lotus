@@ -16,6 +16,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.SidebarMessage;
 import lotus.studio.domain.bots.BotsMessage;
+import lotus.studio.domain.commands.Keymap;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.workspace.Found;
@@ -58,7 +59,11 @@ public final class WorkspaceHandler implements Handler<WorkspaceMessage> {
       case WorkspaceMessage.Quit() -> {
         var unsaved = WorkspaceRules.unsaved(s);
         if (!w.quitArmed() && s.inUse().closing().confirmQuit() && unsaved.isEmpty()) {
-          yield Next.of(s.workbench(w.quitArmed(true)).notice("⌘Q again to quit"));
+          yield Next.of(
+              s.workbench(w.quitArmed(true))
+                  .notice(
+                      Keymap.Keys.parse("mod-q").label(s.commands().platform())
+                          + " again to quit"));
         }
         boolean keep = s.settings().saving().hotExit() && !w.quitArmed();
         if (!unsaved.isEmpty() && !keep && !w.quitArmed()) {

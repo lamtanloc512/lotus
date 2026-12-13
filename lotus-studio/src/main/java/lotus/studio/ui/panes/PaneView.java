@@ -24,6 +24,7 @@ import lotus.studio.domain.lsp.References;
 import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.panes.PanesMessage;
+import lotus.studio.ui.KeyLabels;
 import lotus.studio.ui.editor.EditorView;
 import lotus.studio.ui.files.FileSymbols;
 import lotus.studio.ui.git.GitMarks;
@@ -265,7 +266,9 @@ public final class PaneView {
     Node<Message> end =
         tab.dirty()
             ? k.slot(k.tabDot(t.foreground().withAlpha(0.6))).onPress(close)
-            : closeButtons ? k.iconButton(Icons.X, close, Kit.Size.XS, "Close (⌘W)") : ui.row();
+            : closeButtons
+                ? k.iconButton(Icons.X, close, Kit.Size.XS, "Close (" + KeyLabels.of("mod-w") + ")")
+                : ui.row();
     boolean problems =
         tab instanceof Tab.Results r && r.view().query().kind() == References.Kind.PROBLEMS;
     Node<Message> lead =

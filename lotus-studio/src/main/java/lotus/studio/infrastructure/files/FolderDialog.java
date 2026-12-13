@@ -11,9 +11,9 @@ import lotus.studio.application.Performer;
 import lotus.studio.application.files.ChooseFolder;
 
 /**
- * The system's folder dialog: AppleScript's {@code choose folder} on macOS, zenity on Linux,
- * PowerShell asking Windows' own picker. Performs {@link ChooseFolder}; empty when the user
- * cancels.
+ * The system's folder dialog: AppleScript's {@code choose folder} on macOS, zenity (else kdialog)
+ * on Linux, PowerShell asking Windows' own picker. Performs {@link ChooseFolder}; empty when the
+ * user cancels.
  *
  * <p>Engine (OOP shell): runs a process; holds nothing.
  */
@@ -31,10 +31,7 @@ public final class FolderDialog implements Performer<ChooseFolder> {
   @Override
   public Optional<Path> perform(ChooseFolder request) throws IOException, InterruptedException {
     var platform = Platform.current();
-    var process =
-        new ProcessBuilder(command(platform))
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .start();
+    var process = start(platform == Platform.LINUX ? LINUX : List.of(command(platform)));
     var out = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
     if (process.waitFor() != 0) {
       var said = out.lines().filter(line -> line.startsWith(FAILED)).findFirst();
@@ -46,6 +43,32 @@ public final class FolderDialog implements Performer<ChooseFolder> {
     return out.isEmpty() ? Optional.empty() : Optional.of(Path.of(out));
   }
 
+  /** Linux's dialogs, in the order tried: GNOME's zenity, then KDE's kdialog. */
+  static final List<List<String>> LINUX =
+      List.of(
+          List.of(
+              "zenity", "--file-selection", "--directory", "--title=Open a folder in Lotus Studio"),
+          List.of(
+              "kdialog",
+              "--getexistingdirectory",
+              System.getProperty("user.home"),
+              "--title",
+              "Open a folder in Lotus Studio"));
+
+  /** The first of {@code commands} that starts; says which to install when none is there. */
+  private static Process start(List<List<String>> commands) throws IOException {
+    for (var c : commands) {
+      try {
+        return new ProcessBuilder(c).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+      } catch (IOException missing) {
+        // the next dialog
+      }
+    }
+    throw new IOException(
+        "no folder dialog found: install "
+            + String.join(" or ", commands.stream().map(List::getFirst).toList()));
+  }
+
   /** The dialog's command line on {@code platform}. Pure. */
   static List<String> command(Platform platform) {
     return switch (platform) {
@@ -54,9 +77,7 @@ public final class FolderDialog implements Performer<ChooseFolder> {
               "osascript",
               "-e",
               "POSIX path of (choose folder with prompt \"Open a folder in Lotus Studio\")");
-      case LINUX ->
-          List.of(
-              "zenity", "--file-selection", "--directory", "--title=Open a folder in Lotus Studio");
+      case LINUX -> LINUX.getFirst();
       case WINDOWS ->
           List.of(
               "powershell",

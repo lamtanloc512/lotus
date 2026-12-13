@@ -1,6 +1,5 @@
 package lotus.studio.infrastructure.terminal;
 
-import jakarta.enterprise.event.Event;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.event.Shutdown;
 import jakarta.inject.Inject;
@@ -29,6 +28,7 @@ import lotus.process.ProcessId;
 import lotus.process.ProcessPort;
 import lotus.process.Processes;
 import lotus.process.WindowSize;
+import lotus.studio.application.Inbox;
 import lotus.studio.application.terminal.RunTerminal;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.terminal.Shells;
@@ -63,8 +63,8 @@ public final class Consoles {
   private ProcessPort port; // guarded by this; made when first asked for
 
   @Inject
-  public Consoles(Event<Message> events, LoginShell login) {
-    this(events::fire, Processes::local, FRAME, login::environment);
+  public Consoles(Inbox inbox, LoginShell login) {
+    this(inbox::post, Processes::local, FRAME, login::environment);
   }
 
   /**

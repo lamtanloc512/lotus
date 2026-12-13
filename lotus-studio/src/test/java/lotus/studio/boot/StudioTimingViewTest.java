@@ -25,9 +25,11 @@ import lotus.render.Snapshot;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.Detail;
 import lotus.studio.domain.agent.HeaderMessage;
 import lotus.studio.domain.agent.SessionHeader;
 import lotus.studio.domain.agent.Statistics;
+import lotus.studio.domain.agent.Trajectory;
 import lotus.studio.domain.agent.TrajectoryFixtures;
 import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.domain.theme.ThemeMessage;
@@ -135,6 +137,16 @@ class StudioTimingViewTest {
   }
 
   @Test
+  void each_context_shows_what_it_grew_by_once_asked() throws Exception {
+    var app =
+        AgentTabs.launch(
+            programs.get(), root, TrajectoryFixtures.timed(), SessionHeader.Tab.STATISTICS);
+    assertThat(app.dump()).doesNotContainPattern("text \"\\+[0-9.]+K\"");
+    app.send(new HeaderMessage.Table(HeaderMessage.Option.DELTA, true)).settle();
+    assertThat(app.dump()).containsPattern("text \"\\+[0-9.]+K\"");
+  }
+
+  @Test
   void shots() throws Exception {
     var dir = System.getProperty("lotus.shots");
     assumeTrue(dir != null);
@@ -159,6 +171,36 @@ class StudioTimingViewTest {
         trail.send(new HeaderMessage.Search("model")).settle();
         trail.advance(Duration.ofSeconds(1)).frame().settle();
         write(out, "studio-trajectory-timed-calls-" + look, trail, text);
+        trail.send(new HeaderMessage.Search("")).settle();
+        var marks = new java.util.ArrayList<lotus.core.LayoutBox<Message>>();
+        markBoxes(trail.measured().root(), marks);
+        if (!marks.isEmpty()) {
+          var m = marks.get(marks.size() / 2).bounds();
+          trail.hover(m.center().x(), m.center().y()).advance(Duration.ofSeconds(2)).frame();
+          write(out, "studio-trajectory-tip-" + look, trail, text);
+          trail.hover(5, 5).settle();
+        }
+        var rows = Trajectory.derived(trail.state().agent().session()).rows();
+        var call = rows.stream().filter(r -> r.tag() == Trajectory.Tag.MODEL).findFirst();
+        var tool = rows.stream().filter(r -> r.tag() == Trajectory.Tag.TOOL).findFirst();
+        var id = trail.state().agent().session().id();
+        if (call.isPresent()) {
+          trail.send(new HeaderMessage.Pick(id, call.get().key())).settle();
+          trail.advance(Duration.ofSeconds(1)).frame().settle();
+          write(out, "studio-trajectory-detail-summary-" + look, trail, text);
+        }
+        if (tool.isPresent()) {
+          trail.send(new HeaderMessage.Pick(id, tool.get().key())).settle();
+          for (var pane : Detail.Pane.values()) {
+            trail.send(new HeaderMessage.Pane(pane)).settle();
+            trail.advance(Duration.ofSeconds(1)).frame().settle();
+            write(
+                out,
+                "studio-trajectory-detail-tool-" + pane.name().toLowerCase() + "-" + look,
+                trail,
+                text);
+          }
+        }
       }
     }
   }
@@ -174,5 +216,19 @@ class StudioTimingViewTest {
     var t = app.state().look().theme();
     var options = new RenderOptions(t.background(), t.foreground(), t.ring(), 2);
     Files.write(dir.resolve(name + ".png"), Snapshot.png(app.overlay(), text, options));
+  }
+
+  private static void markBoxes(
+      lotus.core.LayoutBox<Message> box, java.util.List<lotus.core.LayoutBox<Message>> out) {
+    if (box.content() instanceof lotus.api.Node.Box<Message> b
+        && b.handlers().stream()
+            .anyMatch(h ->
+                h instanceof lotus.api.Handler.OnPress<Message>(var m)
+                    && m instanceof HeaderMessage.Reveal)) {
+      out.add(box);
+    }
+    for (var child : box.children()) {
+      markBoxes(child, out);
+    }
   }
 }

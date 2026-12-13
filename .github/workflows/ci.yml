@@ -71,9 +71,10 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
-      - name: Skia's system libraries and the fonts the text tests measure
+      - name: Skia's and JWM's system libraries and the fonts the text tests measure
         run: >-
           sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1
+          libx11-dev libxrandr-dev libxcursor-dev libxi-dev libgl-dev
           fonts-inter fonts-jetbrains-mono fonts-dejavu-core fonts-dejavu-mono fonts-liberation fonts-noto-color-emoji
           dbus at-spi2-core python3-pyatspi gir1.2-atspi-2.0
           && fc-cache -f

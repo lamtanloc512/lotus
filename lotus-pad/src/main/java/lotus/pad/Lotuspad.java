@@ -413,7 +413,11 @@ public final class Lotuspad {
     var options =
         WindowOptions.of("Lotuspad", Size.of(1200, 800))
             .colors(launch.background(), launch.foreground(), launch.ring())
-            .titlebar(WindowOptions.Titlebar.DRAWN)
+            // on Linux the window manager's bar stays above Lotuspad's own (Chrome.PLAIN), as made
+            .titlebar(
+                Platform.current() == Platform.LINUX
+                    ? WindowOptions.Titlebar.SYSTEM
+                    : WindowOptions.Titlebar.DRAWN)
             .menus(PadCommands.REGISTRY.menus(PadCommands.MENU_BAR, keys.merged()));
     try (var text = fonts.join()) {
       Startup.mark("fonts open");

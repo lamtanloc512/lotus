@@ -1,11 +1,19 @@
 package lotus.studio.ui.agent;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Axis;
 import lotus.api.Color;
+import lotus.api.Cursor;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
@@ -17,17 +25,20 @@ import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.Detail;
 import lotus.studio.domain.agent.HeaderMessage;
 import lotus.studio.domain.agent.Trajectory;
 import lotus.studio.domain.markdown.Memo;
 import lotus.studio.ui.agent.Ids.Hashed;
 import lotus.studio.ui.agent.Ids.Same;
+import lotus.studio.ui.editor.EditorLook;
 
 /**
  * The Agent view's Trajectory tab (ADR 0124): the shown session's whole run as rows ({@link
  * Trajectory}), under a strip of three lanes (Input, Model, Tools) along the run whose marks scroll
  * to their row, the chips Turns, Calls and Sub-calls that show or hide their rows, and a search
- * over the rows' text. Pressing a row asks the conversation to show its item ({@link
+ * over the rows' text. A row lights under the pointer; pressing it shows its detail beside the rows
+ * ({@link DetailView}, ADR 0133), from which the conversation shows its item ({@link
  * HeaderMessage.Open}).
  *
  * <p>When the session recorded its items' times (ADR 0125) the strip lays the run out on real time,
@@ -74,7 +85,7 @@ public final class TrajectoryView {
   private record Context(Hashed theme, String session) {}
 
   /** A row as drawn: the row by identity, and what every row is drawn from. */
-  private record Drawn(Same row, Context context) {}
+  private record Drawn(Same row, Context context, boolean picked) {}
 
   /**
    * The rows drawn lately, so the tab shown again draws none of them anew: as many as a long
@@ -145,6 +156,17 @@ public final class TrajectoryView {
     var context = new Context(new Hashed(t), s.id());
     var reveal = state.reveal();
     var token = state.token();
+    var picked =
+        studio
+            .agent()
+            .inspect()
+            .picked()
+            .filter(p -> p.session().equals(s.id()))
+            .flatMap(p ->
+                Trajectory.find(rows, p.key())
+                    .flatMap(r -> Detail.find(s, p.key()).map(f -> new Shown(p, r, f))));
+    var pickedKey = picked.map(x -> x.picked().key()).orElse("");
+    var mono = EditorLook.face(studio.inUse(), t).fontFamily().orElse(t.fonts().mono());
     Node<Message> list;
     if (shown.isEmpty()) {
       list =
@@ -158,18 +180,24 @@ public final class TrajectoryView {
           ui.split(
               shown,
               r ->
-                  reveal.isPresent() && reveal.get().equals(r.key())
-                      ? r.key() + "@" + token
-                      : r.key(),
+                  (reveal.isPresent() && reveal.get().equals(r.key())
+                          ? r.key() + "@" + token
+                          : r.key())
+                      + (r.key().equals(pickedKey) ? "#picked" : ""),
               context,
               r -> false,
               (r, c) -> {
-                var drawn = ROWS.get(new Drawn(new Same(r), c), x -> row(r, c.session(), k));
+                boolean on = r.key().equals(pickedKey);
+                var drawn =
+                    ROWS.get(new Drawn(new Same(r), c, on), x -> row(r, c.session(), on, k));
                 return reveal.isPresent() && reveal.get().equals(r.key())
                     ? drawn.revealed()
                     : drawn;
               });
-      var split = reveal.map(r -> all.reveal(r + "@" + token)).orElse(all);
+      var split =
+          reveal
+              .map(r -> all.reveal(r + "@" + token + (r.equals(pickedKey) ? "#picked" : "")))
+              .orElse(all);
       list =
           ui.column(
                   new Node.Box<Message>(Axis.COLUMN, List.of(split), Style.empty(), List.of())
@@ -179,11 +207,28 @@ public final class TrajectoryView {
               .scrollY(ScrollAnchor.END)
               .key("trajectory-" + s.id());
     }
+    Node<Message> body =
+        picked
+            .<Node<Message>>map(x ->
+                ui.row(
+                        ui.column(list).grow(5).width(0),
+                        ui.row()
+                            .width(Math.max(0.5f, AgentView.HAIRLINE))
+                            .background(look.hairline()),
+                        ui.column(
+                                DetailView.view(
+                                    s.id(), x.row(), x.found(), x.picked().pane(), mono, k))
+                            .grow(3)
+                            .width(0))
+                    .align(Align.STRETCH)
+                    .grow(1)
+                    .height(0))
+            .orElse(list);
     return ui.column(
             bar.key("bar"),
-            strip(derived, k).key("strip"),
+            strip(derived, pickedKey, k).key("strip"),
             ui.row().height(Math.max(0.5f, AgentView.HAIRLINE)).background(look.hairline()),
-            list)
+            body)
         .grow(1)
         .background(look.page());
   }
@@ -209,8 +254,33 @@ public final class TrajectoryView {
             .onPress(new HeaderMessage.Toggle(kind)));
   }
 
-  /** The strip: three lanes along the run, a column per slice of its time or bucket of rows. */
-  private static Node<Message> strip(Trajectory.Derived derived, Kit<Message> k) {
+  /** What each mark of the strip is drawn from besides its column: the look and the row picked. */
+  private record Marks(Hashed theme, String picked) {}
+
+  /** The rows of the last strip drawn by key, so each mark's tooltip finds its row at once. */
+  private record Index(List<Trajectory.Row> rows, Map<String, Trajectory.Row> byKey) {}
+
+  private static volatile Index lastIndex = new Index(List.of(), Map.of());
+
+  private static Map<String, Trajectory.Row> index(List<Trajectory.Row> rows) {
+    var last = lastIndex;
+    if (last.rows() == rows) {
+      return last.byKey();
+    }
+    var byKey = new HashMap<String, Trajectory.Row>(rows.size() * 2);
+    for (var r : rows) {
+      byKey.putIfAbsent(r.key(), r);
+    }
+    lastIndex = new Index(rows, byKey);
+    return byKey;
+  }
+
+  /**
+   * The strip: three lanes along the run, a column per slice of its time or bucket of rows. A mark
+   * lights under the pointer and names its row; pressed, it scrolls to the row and picks it ({@link
+   * HeaderMessage.Reveal}); the picked row's marks are ringed.
+   */
+  private static Node<Message> strip(Trajectory.Derived derived, String picked, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var look = ChatLook.of(t);
@@ -227,9 +297,9 @@ public final class TrajectoryView {
                     ui.split(
                         buckets,
                         b -> "b" + b.from() + "-" + b.to(),
-                        new Hashed(t),
+                        new Marks(new Hashed(t), picked),
                         b -> false,
-                        (b, c) -> bucket(b, k))),
+                        (b, c) -> bucket(b, c.picked(), derived.rows(), k))),
                 Style.empty(),
                 List.of())
             .gap(1)
@@ -252,29 +322,76 @@ public final class TrajectoryView {
         .align(Align.CENTER);
   }
 
-  private static Node<Message> bucket(Trajectory.Bucket b, Kit<Message> k) {
+  private static Node<Message> bucket(
+      Trajectory.Bucket b, String picked, List<Trajectory.Row> rows, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var tools = b.failed() ? t.destructive() : t.warning();
     return ui.column(
-            cell(b.input(), t.info(), k), cell(b.model(), model(k), k), cell(b.tools(), tools, k))
+            cell(b.input(), t.info(), picked, rows, k),
+            cell(b.model(), model(k), picked, rows, k),
+            cell(b.tools(), tools, picked, rows, k))
         .gap(2)
         .grow(1)
         .width(0);
   }
 
-  private static Node<Message> cell(Optional<String> key, Color tone, Kit<Message> k) {
+  private static Node<Message> cell(
+      Optional<String> key, Color tone, String picked, List<Trajectory.Row> rows, Kit<Message> k) {
     var ui = k.ui();
     if (key.isEmpty()) {
       return ui.row().height(LANE);
     }
-    var mark = ui.row().height(LANE - 4).grow(1).radius(1.5f).background(tone);
-    return k.quiet(
-        ui.row(mark)
-            .height(LANE)
-            .padding(Insets.symmetric(2, 0))
-            .radius(2)
-            .onPress(new HeaderMessage.Reveal(key.get())));
+    var t = k.theme();
+    boolean on = key.get().equals(picked);
+    var mark =
+        ui.row()
+            .height(LANE - 4)
+            .grow(1)
+            .radius(1.5f)
+            .background(on ? tone : tone.withAlpha(0.85))
+            .hover(Style.empty().background(tone.withAlpha(0.55)))
+            .active(Style.empty().background(tone.withAlpha(0.4)));
+    var row = index(rows).get(key.get());
+    var says = row == null ? "Show this row" : tip(row);
+    return ui.row(on ? mark.border(1, ChatLook.of(t).ink()) : mark)
+        .height(LANE)
+        .padding(Insets.symmetric(2, 0))
+        .cursor(Cursor.HAND)
+        .tooltip(says)
+        .onPress(new HeaderMessage.Reveal(key.get()));
+  }
+
+  private static final DateTimeFormatter CLOCK =
+      DateTimeFormatter.ofPattern("h:mm:ss.SSS a", Locale.ROOT);
+
+  /**
+   * A mark's tooltip: its row's tag (and tool), when it began and ended, and how long it took; a
+   * row whose time was not recorded says its turn and its line instead.
+   */
+  static String tip(Trajectory.Row row) {
+    var head =
+        row.tag().name()
+            + (row.tag() == Trajectory.Tag.TOOL ? " · " + row.name() : "")
+            + row.agent().map(a -> " · " + a).orElse("");
+    if (row.at().isEmpty()) {
+      return head + "\nTurn " + row.turn() + ": " + cut(row.text());
+    }
+    long began = row.at().get();
+    long took = row.duration().map(Duration::toMillis).orElse(0L);
+    var zone = ZoneId.systemDefault();
+    return head
+        + "\n"
+        + CLOCK.format(Instant.ofEpochMilli(began).atZone(zone))
+        + " → "
+        + CLOCK.format(Instant.ofEpochMilli(began + took).atZone(zone))
+        + "\nTotal "
+        + StatisticsView.time(Duration.ofMillis(took));
+  }
+
+  private static String cut(String text) {
+    var line = text.strip().replace('\n', ' ');
+    return line.length() > 80 ? line.substring(0, 80) + "…" : line;
   }
 
   /** The tone of the model's lane and of an assistant's tag. */
@@ -282,8 +399,14 @@ public final class TrajectoryView {
     return k.hues().get(1);
   }
 
-  /** One row: "Turn n" where a turn begins, the tag, and one line. */
-  static Node.Box<Message> row(Trajectory.Row r, String session, Kit<Message> k) {
+  /** The row picked, its row and its item, while both are found. */
+  private record Shown(Detail.Picked picked, Trajectory.Row row, Detail.Found found) {}
+
+  /**
+   * One row: "Turn n" where a turn begins, the tag, and one line; the picked one on the selected
+   * colour with the accent's bar at its left. Pressing it shows its detail beside the rows.
+   */
+  static Node.Box<Message> row(Trajectory.Row r, String session, boolean picked, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var look = ChatLook.of(t);
@@ -297,15 +420,23 @@ public final class TrajectoryView {
     var tag = ui.row(ui.row().grow(1), tag(r.tag(), k)).width(TAG).align(Align.CENTER);
     var line = ui.row(line(r, k)).grow(1).width(0).align(Align.CENTER).clip();
     var inset = r.agent().isPresent() ? t.space(4) : 0;
-    return k.quiet(
-        ui.row(gutter, tag, ui.row().width(t.space(3) + inset), line)
+    var bar = ui.row().width(2).height(ROW - 10).radius(1);
+    var box =
+        ui.row(
+                picked ? bar.background(look.accent()) : bar,
+                gutter,
+                tag,
+                ui.row().width(t.space(3) + inset),
+                line)
             .height(ROW)
             .align(Align.CENTER)
-            .radius(6)
-            .onPress(new HeaderMessage.Open(session, r.item())));
+            .radius(6);
+    return k.quiet(picked ? box.background(t.selected()) : box)
+        .onPress(new HeaderMessage.Pick(session, r.key()))
+        .tooltip(picked ? "Hide the detail" : "Show the detail");
   }
 
-  private static Node<Message> tag(Trajectory.Tag tag, Kit<Message> k) {
+  static Node<Message> tag(Trajectory.Tag tag, Kit<Message> k) {
     var t = k.theme();
     var tone = tone(tag, k);
     return k.ui()

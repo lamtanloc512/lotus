@@ -80,12 +80,15 @@ public record Review(
    * @param path the file, as the review lists it
    * @param spot the hunk or line it is about
    * @param text what it says, never blank
+   * @param place where that is in the file, read from the diff when it was written: {@code line
+   *     205: var java = …}, {@code removed line 195: …}, {@code lines 193–219}; empty if unknown
    */
-  public record Comment(String path, Spot spot, String text) {
+  public record Comment(String path, Spot spot, String text, String place) {
     public Comment {
       Objects.requireNonNull(path, "path");
       Objects.requireNonNull(spot, "spot");
       Objects.requireNonNull(text, "text");
+      Objects.requireNonNull(place, "place");
       if (path.isBlank()) {
         throw new IllegalArgumentException("a comment names a file");
       }
@@ -105,9 +108,47 @@ public record Review(
       return path.equals(other.path()) && spot.equals(other.spot());
     }
 
+    /** A comment on {@code spot} of {@code path} saying {@code text}, its place unknown. */
+    public Comment(String path, Spot spot, String text) {
+      this(path, spot, text, "");
+    }
+
     /** This comment saying {@code text}. */
     public Comment saying(String text) {
-      return new Comment(path, spot, text);
+      return new Comment(path, spot, text, place);
+    }
+
+    /**
+     * Where {@code at} is in the file {@code patch} diffs: the new line's number and text, a
+     * removed line's old number and text, or a hunk's lines in the new file.
+     */
+    public static String place(Patch patch, Spot at) {
+      if (at.hunk() >= patch.hunks().size()) {
+        return "";
+      }
+      var h = patch.hunks().get(at.hunk());
+      if (at.line() < 0 || at.line() >= h.lines().size()) {
+        int count = (int) h.lines().stream().filter(l -> l.kind() != Patch.Kind.REMOVED).count();
+        return "lines " + h.newStart() + "–" + (h.newStart() + Math.max(0, count - 1));
+      }
+      int before = h.oldStart();
+      int after = h.newStart();
+      for (int i = 0; i < at.line(); i++) {
+        switch (h.lines().get(i).kind()) {
+          case SAME -> {
+            before++;
+            after++;
+          }
+          case ADDED -> after++;
+          case REMOVED -> before++;
+        }
+      }
+      var l = h.lines().get(at.line());
+      var text = l.text().strip();
+      var cut = text.length() > 120 ? text.substring(0, 120) + "…" : text;
+      return l.kind() == Patch.Kind.REMOVED
+          ? "removed line " + before + ": " + cut
+          : "line " + after + ": " + cut;
     }
   }
 
@@ -359,7 +400,7 @@ public record Review(
     var next = new ArrayList<>(comments);
     next.removeIf(existing -> existing.path().equals(file) && existing.spot().equals(at));
     if (!text.isBlank()) {
-      next.add(new Comment(file, at, text));
+      next.add(new Comment(file, at, text, patch.map(p -> Comment.place(p, at)).orElse("")));
     }
     return new Review(
         session, files, shown, patch, loading, selected, message, spot, next, error, assist);

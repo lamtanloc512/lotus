@@ -1,17 +1,24 @@
 package lotus.studio.ui.settings;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import lotus.agent.scope.AgentSettings;
 import lotus.api.Align;
+import lotus.api.FontWeight;
+import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.MenuEntry;
+import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.ai.Access;
 import lotus.studio.domain.ai.AiMessage;
+import lotus.studio.domain.menus.ContextMenu;
+import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.settings.SettingsPage;
 
@@ -23,7 +30,7 @@ import lotus.studio.domain.settings.SettingsPage;
  * signed in with (with Sign in; OpenCode's in the browser, with a row to give it a provider's own
  * key). Pure view of {@link SettingsPage.AiPage}.
  */
-final class AiSection {
+public final class AiSection {
 
   private AiSection() {}
 
@@ -51,13 +58,10 @@ final class AiSection {
     return List.of(Actions.heading(k, Access.name(p), false), Actions.card(k, rows));
   }
 
-  /** The most models offered as buttons; the rest are typed in the Model field. */
-  static final int MOST = 40;
-
   /**
-   * The models the provider lists, or those the page suggests while it lists none, one button each,
-   * the one in use marked; a press names it in the Model setting. A command line also offers its
-   * own default, an empty Model.
+   * The models the provider lists, or those the page suggests while it lists none, as a select: the
+   * one in use and a chevron, a press opening the menu of every model ({@link #modelChoices}). A
+   * command line also offers its own default, an empty Model.
    */
   private static Node<Message> models(
       AgentSettings.Provider p,
@@ -67,36 +71,68 @@ final class AiSection {
       Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
-    var buttons = new ArrayList<Node.Keyed<Message>>();
-    if (Access.commandLine(p)) {
-      buttons.add(choice("Default", "", current.isBlank(), k).key("default"));
-    }
-    for (var id : Access.offered(models, current, MOST)) {
-      buttons.add(choice(id, id, id.equals(current), k).key("m:" + id));
-    }
-    var more = models.size() - Math.min(models.size(), MOST);
+    var shown =
+        current.isBlank() ? (Access.commandLine(p) ? "Default" : "Choose a model") : current;
+    var m = k.metrics(Kit.Size.SM);
+    var select =
+        k.quiet(
+            ui.row(
+                    k.text(shown, Type.XS)
+                        .fontWeight(FontWeight.MEDIUM)
+                        .color(t.foreground())
+                        .maxLines(1)
+                        .noWrap()
+                        .giveUp(1),
+                    k.icon(Icons.CHEVRON_DOWN, 13))
+                .gap(t.space(1.5f))
+                .align(Align.CENTER)
+                .height(m.height())
+                .padding(Insets.symmetric(0, t.space(2)))
+                .radius(m.radius())
+                .border(1, t.border())
+                .onPressAt(at -> (Message) new MenuMessage.Show(new ContextMenu.ModelChoice(), at))
+                .label("Model: " + shown));
     var says =
         suggested
             ? "Suggested; "
                 + (Access.commandLine(p)
                     ? Access.name(p) + " names its own once asked."
                     : "with a key saved, " + Access.name(p) + "'s own list.")
-                + " A press names it above."
-            : "What "
+            : models.size()
+                + " offered by "
                 + Access.name(p)
-                + " offers now"
                 + (p == AgentSettings.Provider.OPENCODE ? ", as provider/model" : "")
-                + "; a press names it above."
-                + (more > 0 ? " " + more + " more: type the name in the Model field." : "");
-    return SettingsView.block(k, "Models", says, ui.row(buttons).wraps().gap(t.space(1)));
+                + "; another can be typed in the Model field.";
+    return SettingsView.row(k, "Models", says, select);
   }
 
-  private static Node.Box<Message> choice(String label, String value, boolean on, Kit<Message> k) {
-    return k.button(
-        label,
-        (Message) new SettingsMessage.Set(Model.MODEL, value),
-        on ? Kit.Variant.SECONDARY : Kit.Variant.GHOST,
-        Kit.Size.XS);
+  /**
+   * The rows of the model select: the provider's listed models, else its suggested ones, a command
+   * line's own default first, the one in use checked (kept even when the list lacks it); picking
+   * one names it in the Model setting.
+   */
+  public static List<MenuEntry<Message>> modelChoices(Studio s) {
+    var inUse = Model.of(s.inUse());
+    var p = inUse.provider();
+    var current = inUse.model();
+    var listed =
+        s.settingsPage().flatMap(page -> page.ai().of(p)).map(Access::models).orElse(List.of());
+    var models = new LinkedHashSet<String>();
+    if (Access.commandLine(p)) {
+      models.add("");
+    }
+    models.addAll(listed.isEmpty() ? Access.suggested(p) : listed);
+    if (!current.isBlank()) {
+      models.add(current);
+    }
+    var out = new ArrayList<MenuEntry<Message>>();
+    for (var id : models) {
+      out.add(
+          MenuEntry.item(
+                  id.isEmpty() ? "Default" : id, (Message) new SettingsMessage.Set(Model.MODEL, id))
+              .checked(id.equals(current)));
+    }
+    return out;
   }
 
   private static List<Node<Message>> program(

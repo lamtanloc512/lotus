@@ -188,6 +188,18 @@ public class WindowX11 extends Window {
     return this;
   }
 
+  /**
+   * The pointer went down on a bar the program draws, with no window-manager decorations to drag
+   * by: one click lets the window follow the pointer, two toggle the maximized state.
+   */
+  @NotNull
+  @Contract("-> this")
+  public Window moveWithPointer(int clicks) {
+    assert _onUIThread() : "Should be run on UI thread";
+    _nMoveWithPointer(clicks);
+    return this;
+  }
+
   @Override
   public Window focus() {
     assert _onUIThread() : "Should be run on UI thread";
@@ -289,6 +301,9 @@ public class WindowX11 extends Window {
 
   @ApiStatus.Internal
   public native void _nMinimize();
+
+  @ApiStatus.Internal
+  public native void _nMoveWithPointer(int clicks);
 
   @ApiStatus.Internal
   public native void _nRestore();

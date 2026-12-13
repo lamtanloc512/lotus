@@ -21,6 +21,7 @@ import lotus.core.LayoutBox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.Detail;
 import lotus.studio.domain.agent.HeaderMessage;
 import lotus.studio.domain.agent.Inspect;
 import lotus.studio.domain.agent.SessionHeader;
@@ -34,7 +35,7 @@ import org.junit.jupiter.api.Test;
 /**
  * The Trajectory tab, driven as a user would: the chips hide and show their rows, the search keeps
  * the rows that hold it, a strip mark scrolls to its row (showing every row if a chip or the search
- * hid it), and a row pressed asks the conversation to show its item.
+ * hid it), and a row pressed shows its detail beside the rows, pressed again hides it.
  */
 @QuarkusTest
 class StudioTrajectoryViewTest {
@@ -110,7 +111,7 @@ class StudioTrajectoryViewTest {
   }
 
   @Test
-  void a_row_pressed_asks_the_conversation_to_show_its_item() {
+  void a_row_pressed_shows_its_detail_beside_the_rows_and_the_chat_shows_it_from_there() {
     app.send(new HeaderMessage.Search("TS2345")).settle();
     app.press("error TS2345: Argument of type 'Run' is not assignable").settle();
     var id = app.state().agent().session().id();
@@ -121,12 +122,31 @@ class StudioTrajectoryViewTest {
         failed = i;
       }
     }
+    assertThat(app.state().agent().inspect().picked())
+        .contains(new Detail.Picked(id, String.valueOf(failed), Detail.Pane.SUMMARY));
+    assertThat(app.dump())
+        .contains("text \"Summary\"", "text \"Preview\"", "text \"Raw\"", "text \"Source\"")
+        .contains("text \"Failed\"");
+    app.press("Source").settle();
+    assertThat(app.state().agent().inspect().picked().orElseThrow().pane())
+        .isEqualTo(Detail.Pane.SOURCE);
+    assertThat(app.dump()).contains("kind: ").contains("state: ");
+    app.send(new HeaderMessage.Open(id, failed)).settle();
     assertThat(app.state().agent().inspect().opened()).contains(new Inspect.Opened(id, failed));
     assertThat(SessionHeader.reading(app.state().agent()).tab()).isEqualTo(SessionHeader.Tab.CHAT);
   }
 
   @Test
-  void a_strip_mark_scrolls_to_its_row_and_shows_every_row_to_do_so() {
+  void the_row_pressed_again_hides_its_detail() {
+    app.send(new HeaderMessage.Search("TS2345")).settle();
+    app.press("error TS2345: Argument of type 'Run' is not assignable").settle();
+    assertThat(app.state().agent().inspect().picked()).isPresent();
+    app.press("error TS2345: Argument of type 'Run' is not assignable").settle();
+    assertThat(app.state().agent().inspect().picked()).isEmpty();
+  }
+
+  @Test
+  void a_strip_mark_scrolls_to_its_row_picks_it_and_shows_every_row_to_do_so() {
     var first = "Add a placeholder engine that fills DOCX templates from JSON";
     assertThat(trajectoryRows(app.dump())).doesNotContain(first);
     app.send(new HeaderMessage.Search("npm")).settle();
@@ -138,6 +158,8 @@ class StudioTrajectoryViewTest {
     app.advance(Duration.ofSeconds(1)).settle();
     assertThat(state().reveal()).isEmpty();
     assertThat(trajectoryRows(app.dump())).contains(first);
+    assertThat(app.state().agent().inspect().picked())
+        .contains(new Detail.Picked(app.state().agent().session().id(), "0", Detail.Pane.SUMMARY));
   }
 
   @Test

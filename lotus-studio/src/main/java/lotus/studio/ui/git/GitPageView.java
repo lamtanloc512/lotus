@@ -31,6 +31,7 @@ import lotus.studio.domain.git.GitRules;
 import lotus.studio.domain.git.GitState;
 import lotus.studio.domain.git.GitTree;
 import lotus.studio.domain.git.Repo;
+import lotus.studio.ui.KeyLabels;
 import lotus.studio.ui.files.FileSymbols;
 
 /**
@@ -319,7 +320,9 @@ public final class GitPageView {
     var hint =
         !p.message().isEmpty()
             ? ""
-            : p.amend() ? "Message (empty keeps the last commit's)" : "Message (⌘↩ to commit)";
+            : p.amend()
+                ? "Message (empty keeps the last commit's)"
+                : "Message (" + KeyLabels.of("mod-enter") + " to commit)";
     var placeholder =
         ui.column(k.text(hint, Type.SM).color(t.mutedForeground()).maxLines(1))
             .padding(Insets.of(0, 0, 0, size));

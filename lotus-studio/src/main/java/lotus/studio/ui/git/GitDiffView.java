@@ -3,13 +3,16 @@ package lotus.studio.ui.git;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import lotus.agent.Diff;
 import lotus.api.Align;
 import lotus.api.Color;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Style;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
@@ -18,6 +21,8 @@ import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.DiffView;
 import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.git.GitRules;
+import lotus.studio.domain.review.ReviewMessage;
+import lotus.studio.ui.editor.EditorLook;
 import lotus.studio.ui.files.FileSymbols;
 
 /**
@@ -32,7 +37,8 @@ public final class GitDiffView {
   private GitDiffView() {}
 
   /** The diff last drawn, in which theme, and what it drew. */
-  private record Drawn(DiffView diff, Theme theme, Node<Message> node) {}
+  private record Drawn(
+      DiffView diff, Theme theme, SyntaxTheme syntax, Style code, Node<Message> node) {}
 
   private static volatile Drawn last;
 
@@ -44,18 +50,24 @@ public final class GitDiffView {
     return s.git()
         .diff()
         .map(d -> {
+          var code = EditorLook.font(s.inUse(), k.theme());
+          var syntax = s.syntax();
           var drawn = last;
-          if (drawn != null && drawn.diff() == d && drawn.theme() == k.theme()) {
+          if (drawn != null
+              && drawn.diff() == d
+              && drawn.theme() == k.theme()
+              && drawn.syntax() == syntax
+              && drawn.code().equals(code)) {
             return drawn.node();
           }
-          var node = dialog(d, k);
-          last = new Drawn(d, k.theme(), node);
+          var node = dialog(d, syntax, code, k);
+          last = new Drawn(d, k.theme(), syntax, code, node);
           return node;
         })
         .or(() -> ConflictDialog.layer(s, k));
   }
 
-  private static Node<Message> dialog(DiffView d, Kit<Message> k) {
+  private static Node<Message> dialog(DiffView d, SyntaxTheme syntax, Style code, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var counts = d.tally();
@@ -107,6 +119,11 @@ public final class GitDiffView {
                 k.text("−" + counts[1], Type.SM).color(t.destructive()),
                 whole,
                 k.button(
+                    "Review…",
+                    (Message) new ReviewMessage.OpenGit(path),
+                    Kit.Variant.GHOST,
+                    Kit.Size.SM),
+                k.button(
                     "Open File",
                     (Message) new GitPageMessage.OpenFile(path),
                     Kit.Variant.GHOST,
@@ -117,7 +134,7 @@ public final class GitDiffView {
             .height(t.space(12))
             .padding(Insets.symmetric(0, t.space(4)));
     var panel =
-        ui.column(header, k.separator(), body(d, k).grow(1))
+        ui.column(header, k.separator(), body(d, syntax, code, k).grow(1))
             .grow(1)
             .radius(t.radiusLg())
             .border(1, t.border())
@@ -129,8 +146,12 @@ public final class GitDiffView {
     return k.modal(scrim, panel, Align.STRETCH);
   }
 
-  /** The hunks: each {@code @@} line with its button, then its lines. */
-  private static Node.Box<Message> body(DiffView d, Kit<Message> k) {
+  /**
+   * The hunks: each {@code @@} line with its button, then its lines as the editor draws them (its
+   * font, the syntax colours, the old and new line numbers).
+   */
+  private static Node.Box<Message> body(
+      DiffView d, SyntaxTheme syntax, Style code, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     if (d.patch().binary()) {
@@ -141,13 +162,14 @@ public final class GitDiffView {
       return ui.column(k.muted("No changes.")).padding(Insets.all(t.space(6)));
     }
     var rows = new ArrayList<Node.Keyed<Message>>();
-    var mono = t.fonts().mono();
     int n = 0;
     for (int i = 0; i < d.patch().hunks().size(); i++) {
       var h = d.patch().hunks().get(i);
       var title =
           k.text("@@ −" + h.oldStart() + " +" + h.newStart() + " @@", Type.XS)
-              .fontFamily(mono)
+              .style(code)
+              .fontSize(t.size(Type.XS))
+              .lineHeight(1.3f)
               .color(t.info());
       Node<Message> button =
           switch (d.side()) {
@@ -178,29 +200,19 @@ public final class GitDiffView {
               .padding(Insets.symmetric(t.space(1), t.space(3)))
               .background(t.info().withAlpha(0.08))
               .key("h" + n++));
+      var lines = new ArrayList<Diff.Line>(h.lines().size());
+      int before = h.oldStart();
+      int after = h.newStart();
       for (var l : h.lines()) {
-        var sign =
+        lines.add(
             switch (l.kind()) {
-              case SAME -> " ";
-              case ADDED -> "+";
-              case REMOVED -> "−";
-            };
-        var line =
-            ui.row(
-                    k.text(sign, Type.SM).fontFamily(mono).color(t.mutedForeground()).width(14),
-                    k.text(l.text().isEmpty() ? " " : l.text(), Type.SM)
-                        .fontFamily(mono)
-                        .color(t.foreground())
-                        .maxLines(1)
-                        .noWrap())
-                .padding(Insets.symmetric(0, t.space(3)));
-        rows.add(
-            (switch (l.kind()) {
-                  case SAME -> line;
-                  case ADDED -> line.background(t.success().withAlpha(0.14));
-                  case REMOVED -> line.background(t.destructive().withAlpha(0.14));
-                })
-                .key("l" + n++));
+              case SAME -> new Diff.Line(Diff.Kind.SAME, before++, after++, l.text());
+              case ADDED -> new Diff.Line(Diff.Kind.ADDED, 0, after++, l.text());
+              case REMOVED -> new Diff.Line(Diff.Kind.REMOVED, before++, 0, l.text());
+            });
+      }
+      for (var row : ConflictDialog.lines(d.path(), lines, syntax, code, k)) {
+        rows.add(row.key("l" + n++));
       }
     }
     return ui.column(ui.column(rows).windowed()).scrollY();

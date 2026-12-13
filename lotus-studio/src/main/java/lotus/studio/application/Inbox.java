@@ -15,7 +15,8 @@ import lotus.studio.domain.Studio;
  * Where messages from outside come in: any bean fires a {@link Message} as a CDI event (a change on
  * disk, a server's report), the inbox queues it, and the program's loop takes it as if the user had
  * sent it. Nothing has to answer, so this is the one place events carry messages; requests that
- * answer go through the {@link Dispatcher}.
+ * answer go through the {@link Dispatcher}. A performer that fires at frame rate (a terminal's
+ * screens) posts directly instead: the same queue, without a CDI dispatch on its parser thread.
  *
  * <p>Engine (OOP shell): thread-safe; observers fire from any thread.
  */
@@ -27,7 +28,10 @@ public final class Inbox {
 
   private final LinkedBlockingQueue<Message> queue = new LinkedBlockingQueue<>();
 
-  void post(@Observes Message message) {
+  /**
+   * Queues {@code message} for the loop; called by the observer above and directly by performers.
+   */
+  public void post(@Observes Message message) {
     queue.add(message);
   }
 
@@ -53,7 +57,15 @@ public final class Inbox {
     return Cmd.stream(
         emit -> {
           while (true) {
-            emit.accept(queue.take());
+            var message = queue.take();
+            try {
+              emit.accept(message);
+            } catch (Throwable t) {
+              // a failed wake must not end the stream: the message is queued in the loop already,
+              // and the next one wakes it again; losing the stream would freeze every outside
+              // message (terminal screens first) until the window next draws for another reason
+              lotus.core.Report.line("inbox emit failed: " + t);
+            }
           }
         },
         Closed::new);

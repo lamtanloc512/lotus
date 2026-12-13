@@ -1,6 +1,7 @@
 package lotus.studio.application.review;
 
 import jakarta.inject.Singleton;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -9,6 +10,7 @@ import java.util.function.BiFunction;
 import lotus.agent.FileChange;
 import lotus.api.Next;
 import lotus.api.Result;
+import lotus.git.Git;
 import lotus.git.Patch;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
@@ -74,6 +76,9 @@ public final class ReviewHandler implements Handler<ReviewMessage> {
     var opened = s.review();
     return switch (msg) {
       case ReviewMessage.Open(var session) -> open(s, session);
+      case ReviewMessage.OpenGit(var path) -> openGit(s, path);
+      case ReviewMessage.SendComments() ->
+          opened.isEmpty() ? Next.of(s) : sendComments(s, opened.get());
       case ReviewMessage.Close() -> Next.of(s.review(Optional.empty()));
       case ReviewMessage.Listed(var outcome) ->
           opened.isEmpty() ? Next.of(s) : listed(s, opened.get(), outcome);
@@ -132,6 +137,70 @@ public final class ReviewHandler implements Handler<ReviewMessage> {
             opened,
             Requests.ask(
                 new ReviewRequest.ListChanged(root.get(), paths), ReviewMessage.Listed::new));
+  }
+
+  /**
+   * The review of what git says is changed in the open folder's repository, for the session shown,
+   * at {@code path}: the diff dialog closed, the files still changed asked for as for a session.
+   */
+  private static Next<Studio, Message> openGit(Studio s, String path) {
+    var root = s.folder().root();
+    if (root.isEmpty()) {
+      return Next.of(s.notice(NO_FOLDER));
+    }
+    var repo = s.git().repo();
+    if (repo.isEmpty()) {
+      return Next.of(s.notice("Not a git repository: there is nothing to review."));
+    }
+    var top = repo.get().top();
+    var paths = new ArrayList<String>();
+    String wanted = null;
+    for (var e : repo.get().status().entries()) {
+      if (e instanceof Git.Ignored) {
+        continue;
+      }
+      var p = GitRules.pathOf(e);
+      if (p.endsWith("/")) {
+        continue;
+      }
+      var file = top.resolve(p).normalize();
+      if (file.startsWith(root.get())) {
+        var named = root.get().relativize(file).toString().replace('\\', '/');
+        paths.add(named);
+        if (p.equals(path)) {
+          wanted = named;
+        }
+      }
+    }
+    if (paths.isEmpty()) {
+      return Next.of(s.notice("No changes: the working tree matches HEAD"));
+    }
+    var review = Review.of(s.agent().session().id(), paths);
+    var shown = review.show(wanted != null ? wanted : paths.getFirst());
+    return Next.of(
+        s.review(Optional.of(shown)),
+        Requests.send(new ChangesMessage.CloseDiff())
+            .combine(
+                Requests.ask(
+                    new ReviewRequest.ListChanged(root.get(), paths), ReviewMessage.Listed::new)));
+  }
+
+  /**
+   * The comments handed to the review's session's agent, else the session shown: the review closed,
+   * the session shown beside the code, and the comments in its draft to read and send.
+   */
+  private static Next<Studio, Message> sendComments(Studio s, Review review) {
+    if (review.comments().isEmpty()) {
+      return Next.of(s);
+    }
+    var session =
+        s.agent().find(review.session()).isPresent() ? review.session() : s.agent().session().id();
+    return Next.of(
+        s.review(Optional.empty()),
+        Requests.send(new AgentMessage.Select(session))
+            .combine(Requests.send(new AgentMessage.Show(true)))
+            .combine(
+                Requests.send(new AgentMessage.Draft(ReviewPrompts.comments(review.comments())))));
   }
 
   /**

@@ -11,6 +11,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.inline.InlineAssist;
 import lotus.studio.domain.inline.InlineMessage;
+import lotus.studio.ui.editor.EditorLook;
 import lotus.studio.ui.git.ConflictDialog;
 
 /**
@@ -104,6 +105,7 @@ public final class InlineView {
                       p.file().getFileName().toString(),
                       Diff.lines(p.original(), p.proposal()),
                       s.syntax(),
+                      EditorLook.font(s.inUse(), k.theme()),
                       SHOWN,
                       k))
               .gap(t.space(2));

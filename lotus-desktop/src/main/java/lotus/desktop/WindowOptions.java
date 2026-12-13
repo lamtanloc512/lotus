@@ -37,10 +37,9 @@ public record WindowOptions(
      * The program draws it: the content fills the window up to its top edge. On macOS the window
      * buttons sit over it at {@link #TRAFFIC_LIGHTS}, and the program leaves {@link #INSET} pixels
      * free on the left of a bar {@link #HEIGHT} pixels tall that it marks with {@code
-     * dragWindow()}. On Windows the caption is gone and the program draws the minimize, maximize
-     * and close buttons itself, {@link #CAPTION_WIDTH} wide, at the right of that bar ({@link
-     * #caption(Platform)}). Elsewhere, the system's title bar stays and the program's bar sits
-     * below it.
+     * dragWindow()}. On Windows and Linux the system's bar is gone and the program draws the
+     * minimize, maximize and close buttons itself, {@link #CAPTION_WIDTH} wide, at the right of
+     * that bar ({@link #caption(Platform)}).
      */
     DRAWN;
 
@@ -69,14 +68,16 @@ public record WindowOptions(
       return this == DRAWN && platform == Platform.MAC;
     }
 
-    /** Whether the program draws the caption buttons: a drawn bar, on Windows. */
+    /** Whether the program draws the caption buttons: a drawn bar, on Windows or Linux. */
     public boolean caption() {
       return caption(Platform.current());
     }
 
-    /** Whether a program on {@code platform} draws the caption buttons: a drawn bar, on Windows. */
+    /**
+     * Whether a program on {@code platform} draws the caption buttons: a drawn bar, not on macOS.
+     */
     public boolean caption(Platform platform) {
-      return this == DRAWN && platform == Platform.WINDOWS;
+      return this == DRAWN && platform != Platform.MAC;
     }
   }
 

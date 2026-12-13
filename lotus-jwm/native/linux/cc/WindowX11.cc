@@ -7,8 +7,21 @@
 #include "impl/JNILocal.hh"
 #include <X11/Xatom.h>
 #include <X11/extensions/sync.h>
+#include <algorithm>
+#include <cmath>
+#include <ctime>
 
 using namespace jwm;
+
+namespace {
+
+long nowMs() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+} // namespace
 
 
 WindowX11::WindowX11(JNIEnv* env, WindowManagerX11& windowManager):
@@ -195,6 +208,250 @@ void WindowX11::restore() {
                             _windowManager._atoms._NET_WM_STATE_MAXIMIZED_HORZ,
                             1,
                             0);
+    }
+}
+
+// The pointer went down on a bar the program draws (no window-manager decorations to drag by):
+// one click starts moving the window with the pointer, two toggle the maximized state. The window
+// is override-redirect, so the window manager neither moves it on _NET_WM_MOVERESIZE nor gives it
+// resize borders: the client moves and resizes it itself, under a pointer grab.
+void WindowX11::moveWithPointer(int clicks) {
+    Display* display = _windowManager.display;
+    if (clicks == 2) {
+        bool maximized = false;
+        Atom* states = nullptr;
+        unsigned long count = _xGetWindowProperty(_windowManager._atoms._NET_WM_STATE,
+                                                  XA_ATOM,
+                                                  reinterpret_cast<unsigned char**>(&states));
+        bool vert = false;
+        bool horz = false;
+        for (unsigned long i = 0; i < count; ++i) {
+            vert = vert || states[i] == _windowManager._atoms._NET_WM_STATE_MAXIMIZED_VERT;
+            horz = horz || states[i] == _windowManager._atoms._NET_WM_STATE_MAXIMIZED_HORZ;
+        }
+        if (states) {
+            XFree(states);
+        }
+        maximized = vert && horz;
+        _xSendEventToWM(_windowManager._atoms._NET_WM_STATE,
+                        maximized ? 0 : 1,
+                        _windowManager._atoms._NET_WM_STATE_MAXIMIZED_VERT,
+                        _windowManager._atoms._NET_WM_STATE_MAXIMIZED_HORZ,
+                        1,
+                        0);
+        return;
+    }
+    if (clicks != 1) {
+        return;
+    }
+    XWindowAttributes wa;
+    XGetWindowAttributes(display, _x11Window, &wa);
+    ::Window rootReturn;
+    ::Window childReturn;
+    int rootX = 0;
+    int rootY = 0;
+    int winX = 0;
+    int winY = 0;
+    unsigned int mask = 0;
+    XQueryPointer(display, DefaultRootWindow(display), &rootReturn, &childReturn, &rootX, &rootY, &winX, &winY, &mask);
+    _dragStartWinX = wa.x;
+    _dragStartWinY = wa.y;
+    _dragStartWinW = wa.width;
+    _dragStartWinH = wa.height;
+    _sentWinX = wa.x;
+    _sentWinY = wa.y;
+    _sentWinW = wa.width;
+    _sentWinH = wa.height;
+    _dragStartPtrX = rootX;
+    _dragStartPtrY = rootY;
+    _resizing = 0;
+    _draggingMove = true;
+    XGrabPointer(display, _x11Window, False, ButtonReleaseMask | PointerMotionMask,
+                 GrabModeAsync, GrabModeAsync, None, None, CurrentTime);
+}
+
+void WindowX11::dragMoveTo(int rootX, int rootY) {
+    int x = _dragStartWinX + (rootX - _dragStartPtrX);
+    int y = _dragStartWinY + (rootY - _dragStartPtrY);
+    if (x == _sentWinX && y == _sentWinY) {
+        return;
+    }
+    _sentWinX = x;
+    _sentWinY = y;
+    XMoveWindow(_windowManager.display, _x11Window, x, y);
+    XFlush(_windowManager.display);
+}
+
+void WindowX11::dragResizeTo(int rootX, int rootY) {
+    int dx = rootX - _dragStartPtrX;
+    int dy = rootY - _dragStartPtrY;
+    int x = _dragStartWinX;
+    int y = _dragStartWinY;
+    int w = _dragStartWinW;
+    int h = _dragStartWinH;
+    if (_resizing & 1) {
+        x += dx;
+        w -= dx;
+    }
+    if (_resizing & 4) {
+        w += dx;
+    }
+    if (_resizing & 2) {
+        y += dy;
+        h -= dy;
+    }
+    if (_resizing & 8) {
+        h += dy;
+    }
+    if (w < 100) {
+        if (_resizing & 1) {
+            x -= 100 - w;
+        }
+        w = 100;
+    }
+    if (h < 60) {
+        if (_resizing & 2) {
+            y -= 60 - h;
+        }
+        h = 60;
+    }
+    if (x == _sentWinX && y == _sentWinY && w == _sentWinW && h == _sentWinH) {
+        return;
+    }
+    _sentWinX = x;
+    _sentWinY = y;
+    _sentWinW = w;
+    _sentWinH = h;
+    XMoveResizeWindow(_windowManager.display, _x11Window, x, y, w, h);
+    XFlush(_windowManager.display);
+}
+
+void WindowX11::endDrag() {
+    if (isDragging()) {
+        XUngrabPointer(_windowManager.display, CurrentTime);
+    }
+    _draggingMove = false;
+    _resizing = 0;
+    if (_edgeCursorShown) {
+        _edgeCursorShown = false;
+        if (auto cursor = _windowManager._cursors[static_cast<int>(_currentCursor)]) {
+            XDefineCursor(_windowManager.display, _x11Window, cursor);
+        }
+    }
+    // the size and place the drag ended at, told once: during the drag the compositor stretched the
+    // old buffer along, and a Java resize (relayout + repaint) per motion is the lag being avoided
+    if (_resizePending) {
+        _resizePending = false;
+        dispatchPendingResize();
+    }
+    if (_movePending) {
+        _movePending = false;
+        int posX = 0;
+        int posY = 0;
+        getContentPosition(posX, posY);
+        jwm::JNILocal<jobject> eventMove(
+            app.getJniEnv(),
+            classes::EventWindowMove::make(app.getJniEnv(), posX, posY));
+        dispatch(eventMove.get());
+    }
+}
+
+bool WindowX11::resizeDispatchDue() {
+    return nowMs() - _lastResizeDispatchMs >= 50;
+}
+
+// The final resize of a drag: the size ConfigureNotify kept reporting, dispatched once with its frame.
+void WindowX11::dispatchPendingResize() {
+    _resizePending = false;
+    _lastResizeDispatchMs = nowMs();
+    jwm::JNILocal<jobject> eventWindowResize(app.getJniEnv(), classes::EventWindowResize::make(app.getJniEnv(), _width, _height, _width, _height));
+    dispatch(eventWindowResize.get());
+
+    if (_layer) {
+        _layer->makeCurrent();
+        _layer->setVsyncMode(ILayer::VSYNC_DISABLED);
+    }
+    unsetRedrawRequest();
+    dispatch(classes::EventFrame::kInstance);
+
+    if (_layer) {
+        _layer->setVsyncMode(ILayer::VSYNC_ADAPTIVE);
+    }
+
+    XSyncValue syncValue;
+    XSyncIntsToValue(&syncValue, _xsyncRequestCounter.lo, _xsyncRequestCounter.hi);
+    XSyncSetCounter(_windowManager.display, _xsyncRequestCounter.counter, syncValue);
+}
+
+int WindowX11::edgeAt(int x, int y) {
+    if (_width < 0 || _height < 0) {
+        return 0;
+    }
+    int edge = std::max(4, (int)std::lround(6 * getScale()));
+    int mask = 0;
+    if (x < edge) {
+        mask |= 1;
+    }
+    if (y < edge) {
+        mask |= 2;
+    }
+    if (x >= _width - edge) {
+        mask |= 4;
+    }
+    if (y >= _height - edge) {
+        mask |= 8;
+    }
+    return mask;
+}
+
+bool WindowX11::beginResizeAt(int x, int y, int rootX, int rootY) {
+    int mask = edgeAt(x, y);
+    if (mask == 0) {
+        return false;
+    }
+    XWindowAttributes wa;
+    XGetWindowAttributes(_windowManager.display, _x11Window, &wa);
+    _dragStartWinX = wa.x;
+    _dragStartWinY = wa.y;
+    _dragStartWinW = wa.width;
+    _dragStartWinH = wa.height;
+    _sentWinX = wa.x;
+    _sentWinY = wa.y;
+    _sentWinW = wa.width;
+    _sentWinH = wa.height;
+    _dragStartPtrX = rootX;
+    _dragStartPtrY = rootY;
+    _draggingMove = false;
+    _resizing = mask;
+    XGrabPointer(_windowManager.display, _x11Window, False, ButtonReleaseMask | PointerMotionMask,
+                 GrabModeAsync, GrabModeAsync, None, None, CurrentTime);
+    return true;
+}
+
+void WindowX11::edgeCursorAt(int x, int y) {
+    int mask = edgeAt(x, y);
+    if (mask == 0) {
+        if (_edgeCursorShown) {
+            _edgeCursorShown = false;
+            if (auto cursor = _windowManager._cursors[static_cast<int>(_currentCursor)]) {
+                XDefineCursor(_windowManager.display, _x11Window, cursor);
+            }
+        }
+        return;
+    }
+    jwm::MouseCursor cursor = jwm::MouseCursor::ARROW;
+    if (mask == (1 | 2) || mask == (4 | 8)) {
+        cursor = jwm::MouseCursor::RESIZE_NWSE;
+    } else if (mask == (2 | 4) || mask == (1 | 8)) {
+        cursor = jwm::MouseCursor::RESIZE_NESW;
+    } else if (mask & (1 | 4)) {
+        cursor = jwm::MouseCursor::RESIZE_WE;
+    } else {
+        cursor = jwm::MouseCursor::RESIZE_NS;
+    }
+    _edgeCursorShown = true;
+    if (auto x11Cursor = _windowManager._cursors[static_cast<int>(cursor)]) {
+        XDefineCursor(_windowManager.display, _x11Window, x11Cursor);
     }
 }
 
@@ -480,6 +737,13 @@ const ScreenInfo& WindowX11::getScreen() {
 }
 
 void jwm::WindowX11::setCursor(jwm::MouseCursor cursor) {
+    _currentCursor = cursor;
+    // an edge or corner has hold of the pointer's shape: remember the program's, define it again
+    // when the pointer leaves the edge (edgeCursorAt), instead of overwriting the resize cursor
+    // the XI and core deliveries of one motion would otherwise fight over
+    if (_edgeCursorShown) {
+        return;
+    }
     if (auto x11Cursor = _windowManager._cursors[static_cast<int>(cursor)]) {
         XDefineCursor(_windowManager.display, _x11Window, x11Cursor);
     } else {
@@ -622,6 +886,12 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_humbleui_jwm_WindowX11__1nSetTi
         (JNIEnv* env, jobject obj, jboolean isVisible) {
     jwm::WindowX11* instance = reinterpret_cast<jwm::WindowX11*>(jwm::classes::Native::fromJava(env, obj));
     instance->setTitlebarVisible(isVisible);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_io_github_humbleui_jwm_WindowX11__1nMoveWithPointer
+        (JNIEnv* env, jobject obj, jint clicks) {
+    jwm::WindowX11* instance = reinterpret_cast<jwm::WindowX11*>(jwm::classes::Native::fromJava(env, obj));
+    instance->moveWithPointer(clicks);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_io_github_humbleui_jwm_WindowX11__1nSetMouseCursor

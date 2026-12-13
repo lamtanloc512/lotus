@@ -18,8 +18,9 @@ import lotus.studio.domain.search.ProjectSearchRules;
 
 /**
  * The sidebar's Outline page: showing it (in place of the files, Git and Search, the sidebar shown
- * if hidden), folding its symbols, and going to one, which the language feature does ({@link
- * LspMessage.GoTo}). Another page shown hides it ({@link OutlineYields}). Asks no I/O.
+ * if hidden), folding its symbols, filtering them by the search field, and going to one, which the
+ * language feature does ({@link LspMessage.GoTo}). Another page shown hides it ({@link
+ * OutlineYields}). Asks no I/O.
  */
 @Singleton
 public final class OutlineHandler implements Handler<OutlineMessage> {
@@ -62,6 +63,7 @@ public final class OutlineHandler implements Handler<OutlineMessage> {
         keys.addAll(OutlinePage.parents(symbols));
         yield Next.of(s.outlinePage(o.collapsed(keys)));
       }
+      case OutlineMessage.Search(var query) -> Next.of(s.outlinePage(o.query(query)));
     };
   }
 }

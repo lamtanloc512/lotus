@@ -31,6 +31,21 @@ public sealed interface WindowMessage extends Message {
   record ShowRight() implements WindowMessage {}
 
   /**
+   * The title bar's minimize button (where the window has no decorations of the system to minimize
+   * by, on Linux): minimize the window. Done is its answer.
+   */
+  record Minimize() implements WindowMessage {}
+
+  /**
+   * The title bar's maximize button, on Linux: maximize the window, or restore it when it already
+   * is. Done is its answer.
+   */
+  record Maximize() implements WindowMessage {}
+
+  /** Minimize or Maximize was done; nothing changes in the model. */
+  record Done() implements WindowMessage {}
+
+  /**
    * The sidebar's splitter dragged to {@code drag}: the sidebar's width is the drag's {@code x}
    * less {@code lead} (the room left of the sidebar and half the splitter), at most what the row
    * leaves when the rest of it needs {@code others}. Dragged narrower than the least width the

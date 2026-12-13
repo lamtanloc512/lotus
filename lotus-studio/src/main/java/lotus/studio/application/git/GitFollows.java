@@ -84,7 +84,7 @@ public final class GitFollows implements Reaction {
   private static Next<Studio, Message> files(Studio before, Next<Studio, Message> next) {
     var s = next.state();
     var followed = GitRules.follow(s.git(), before.editors().tabs(), s.editors().tabs());
-    if (followed.state() == s.git() && followed.ask().isEmpty()) {
+    if (followed.state() == s.git() && followed.ask().isEmpty() && followed.settle().isEmpty()) {
       return next;
     }
     Cmd<Message> cmd = next.cmd();

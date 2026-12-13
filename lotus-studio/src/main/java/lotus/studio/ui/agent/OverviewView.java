@@ -17,6 +17,7 @@ import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Role;
 import lotus.api.Style;
+import lotus.git.Git;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
@@ -31,14 +32,16 @@ import lotus.studio.domain.agent.SessionTrees;
 import lotus.studio.domain.agent.TimelineMessage;
 import lotus.studio.domain.agent.TimelinePanel;
 import lotus.studio.domain.bots.BotsMessage;
-import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.git.GitPageMessage;
+import lotus.studio.domain.git.GitRules;
 import lotus.studio.domain.review.ReviewMessage;
 import lotus.studio.domain.settings.Setting;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.setup.SetupMessage;
 import lotus.studio.ui.bots.BotRows;
 import lotus.studio.ui.files.FileSymbols;
+import lotus.studio.ui.git.GitMarks;
 
 /**
  * The Agent view's right-hand panel, the session's overview: its tabs, the Overview and the
@@ -151,19 +154,22 @@ public final class OverviewView {
               none(k),
               () -> commandRows(id, commands, k)));
     }
-    var changes = Overview.changes(session);
+    var changed = changed(s);
     sections.add(
         section(
             s,
             k,
             Overview.Section.CHANGES,
             "Changes",
-            changes.isEmpty() ? "" : changes.size() == 1 ? "1 file" : changes.size() + " files",
-            changes.isEmpty()
+            changed.isEmpty() ? "" : changed.size() == 1 ? "1 file" : changed.size() + " files",
+            changed.isEmpty()
                 ? none(k)
                 : k.button(
-                    "Review", (Message) new ReviewMessage.Open(id), Kit.Variant.GHOST, Kit.Size.XS),
-            () -> changeRows(s, changes, k)));
+                    "Review",
+                    (Message) new ReviewMessage.OpenGit(GitRules.pathOf(changed.getFirst())),
+                    Kit.Variant.GHOST,
+                    Kit.Size.XS),
+            () -> gitRows(s, session, changed, k)));
     boolean timeline = TimelinePanel.showsTimeline(s.agent(), session.id());
     var body =
         timeline
@@ -420,54 +426,80 @@ public final class OverviewView {
     return ui.column(rows).gap(t.space(0.5f));
   }
 
-  /** The files the session changed, each with the lines it added and removed; a press opens it. */
-  private static Node<Message> changeRows(
-      Studio s, List<Overview.Changed> changes, Kit<Message> k) {
+  /** What git says is changed in the open folder's repository, as the Git page lists it. */
+  private static List<Git.Entry> changed(Studio s) {
+    return s.git()
+        .repo()
+        .map(r -> r.status().entries().stream().filter(e -> !(e instanceof Git.Ignored)).toList())
+        .orElse(List.of());
+  }
+
+  /**
+   * The files git says are changed in the open folder's repository: a row a file, its picture,
+   * name, folder and the letter of its change in its tint; a press opens its diff (a conflict or a
+   * folder, the file). Without a repository, or with nothing changed, a line says so.
+   */
+  private static Node<Message> gitRows(
+      Studio s, lotus.agent.Session session, List<Git.Entry> changed, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
-    if (changes.isEmpty()) {
-      return k.text("The session has changed no file.", Type.XS).color(t.mutedForeground());
+    if (s.git().repo().isEmpty()) {
+      return k.text("Not a git repository", Type.XS).color(t.mutedForeground());
     }
-    var root = s.folder().root();
+    if (changed.isEmpty()) {
+      int made = session.changes().size();
+      return k.text(
+              made == 0
+                  ? "No changes: the working tree matches HEAD"
+                  : "No uncommitted changes. The session's "
+                      + (made == 1 ? "file was" : made + " files were")
+                      + " committed or put back.",
+              Type.XS)
+          .color(t.mutedForeground());
+    }
     var rows = new ArrayList<Node.Keyed<Message>>();
-    for (var c : changes.subList(0, Math.min(SHOWN, changes.size()))) {
-      var name =
-          c.path().contains("/") ? c.path().substring(c.path().lastIndexOf('/') + 1) : c.path();
-      var row =
+    for (var e : changed.subList(0, Math.min(SHOWN, changed.size()))) {
+      var path = GitRules.pathOf(e);
+      boolean folder = path.endsWith("/");
+      var bare = folder ? path.substring(0, path.length() - 1) : path;
+      int slash = bare.lastIndexOf('/');
+      var name = slash < 0 ? bare : bare.substring(slash + 1);
+      boolean staged = !e.unstaged();
+      var tint = GitMarks.color(Git.Tint.of(e), t);
+      Message open =
+          e instanceof Git.Unmerged || folder
+              ? new GitPageMessage.OpenFile(path)
+              : new GitPageMessage.OpenDiff(path, staged);
+      rows.add(
           ui.row(
-                  FileSymbols.file(k, name),
+                  folder
+                      ? k.icon(Icons.FOLDER, 14).color(t.mutedForeground())
+                      : FileSymbols.file(k, name),
                   ui.row(
-                          k.text(name, Type.XS).color(t.foreground()).noWrap(),
-                          k.text(
-                                  c.path().contains("/")
-                                      ? c.path().substring(0, c.path().lastIndexOf('/'))
-                                      : "",
-                                  Type.XS)
+                          k.text(name, Type.XS).color(tint).noWrap(),
+                          k.text(slash < 0 ? "" : bare.substring(0, slash), Type.XS)
                               .color(t.mutedForeground())
                               .maxLines(1)
+                              .keepEnd()
                               .grow(1))
                       .gap(t.space(1.5f))
                       .align(Align.CENTER)
                       .grow(1)
                       .giveUp(1),
-                  k.text(c.created() ? "new" : c.deleted() ? "deleted" : "", Type.XS)
-                      .color(t.mutedForeground())
-                      .noWrap(),
-                  k.text("+" + c.added(), Type.XS).color(t.success()).noWrap(),
-                  k.text("−" + c.removed(), Type.XS).color(t.destructive()).noWrap())
+                  k.text(GitRules.letter(e, staged), Type.XS)
+                      .fontFamily(t.fonts().mono())
+                      .color(tint)
+                      .noWrap())
               .gap(t.space(2))
               .align(Align.CENTER)
               .padding(Insets.all(t.space(1)))
               .radius(t.radiusSm())
               .hover(Style.empty().background(k.hover()))
-              .tooltip(c.path());
-      rows.add(
-          (root.isPresent() && !c.deleted()
-                  ? row.onPress(new EditorMessage.Open(root.get().resolve(c.path())))
-                  : row)
-              .key(c.path()));
+              .onPress(open)
+              .tooltip(staged ? "Staged: " + path : path)
+              .key(path + (staged ? ":staged" : "")));
     }
-    more(rows, changes.size(), k);
+    more(rows, changed.size(), k);
     return ui.column(rows).gap(t.space(0.5f));
   }
 

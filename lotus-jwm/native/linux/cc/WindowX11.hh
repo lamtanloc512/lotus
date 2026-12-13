@@ -45,6 +45,18 @@ namespace jwm {
         void maximize();
         void minimize();
         void restore();
+        void moveWithPointer(int clicks);
+        // client-driven move/resize for an undecorated window: the window manager leaves no borders
+        // or title bar to drag by, and an override-redirect window is positioned by its client
+        void dragMoveTo(int rootX, int rootY);
+        void dragResizeTo(int rootX, int rootY);
+        void endDrag();
+        void dispatchPendingResize();
+        bool resizeDispatchDue();
+        bool isDragging() const { return _draggingMove || _resizing != 0; }
+        int edgeAt(int x, int y);
+        bool beginResizeAt(int x, int y, int rootX, int rootY);
+        void edgeCursorAt(int x, int y);
 
         void setFullScreen(bool isFullScreen);
         bool isFullScreen();
@@ -84,5 +96,23 @@ namespace jwm {
         ILayer* _layer = nullptr;
         ::Window _x11Window = 0;
         XIC _ic;
+
+        jwm::MouseCursor _currentCursor = jwm::MouseCursor::ARROW;
+        bool _draggingMove = false;
+        bool _resizePending = false;
+        bool _movePending = false;
+        long _lastResizeDispatchMs = 0;
+        int _resizing = 0; // edge bits: 1 left, 2 top, 4 right, 8 bottom
+        bool _edgeCursorShown = false;
+        int _dragStartPtrX = 0;
+        int _dragStartPtrY = 0;
+        int _dragStartWinX = 0;
+        int _dragStartWinY = 0;
+        int _dragStartWinW = 0;
+        int _dragStartWinH = 0;
+        int _sentWinX = 0;
+        int _sentWinY = 0;
+        int _sentWinW = 0;
+        int _sentWinH = 0;
     };
 }
