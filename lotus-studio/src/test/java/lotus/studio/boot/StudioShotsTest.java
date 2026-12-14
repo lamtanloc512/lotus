@@ -66,6 +66,8 @@ import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.extensions.ExtensionsMessage;
 import lotus.studio.domain.filegit.FileGitMessage;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.files.Panel;
+import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.git.Blamed;
 import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.GitPage;
@@ -899,6 +901,11 @@ class StudioShotsTest {
       app.clickOn("@types").settle();
       app.clickOn("react").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-tree-libraries", app, text);
+      app.clickOn("External Libraries").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-projects", app, text);
+      app.send(new PanelMessage.Fold(Panel.Section.ROOT)).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-root-folded", app, text);
       try (var walk = Files.walk(node)) {
         walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }

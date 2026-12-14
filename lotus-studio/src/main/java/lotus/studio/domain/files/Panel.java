@@ -16,6 +16,8 @@ import lotus.studio.domain.Message;
  * @param naming the name being typed for a new file or folder or a rename, or empty
  * @param alert the question asked before an action that is hard to undo, or empty
  * @param display which entries show and in what order
+ * @param sections which of the panel's parts are open: the working project, its root folder and the
+ *     other projects
  */
 public record Panel(
     boolean compact,
@@ -23,17 +25,65 @@ public record Panel(
     Optional<Menu> menu,
     Optional<Naming> naming,
     Optional<Alert> alert,
-    Display display) {
+    Display display,
+    Sections sections) {
 
   /** Packages compacted, {@code node_modules} hidden, nothing open. */
   public static final Panel NONE =
-      new Panel(true, false, Optional.empty(), Optional.empty(), Optional.empty(), Display.DEFAULT);
+      new Panel(
+          true,
+          false,
+          Optional.empty(),
+          Optional.empty(),
+          Optional.empty(),
+          Display.DEFAULT,
+          Sections.OPEN);
 
   public Panel {
     Objects.requireNonNull(display, "display");
     Objects.requireNonNull(menu, "menu");
     Objects.requireNonNull(naming, "naming");
     Objects.requireNonNull(alert, "alert");
+    Objects.requireNonNull(sections, "sections");
+  }
+
+  /** A part of the panel that folds. */
+  public enum Section {
+    /** The working project's part: its tree. */
+    WORKING,
+    /** The working project's root folder, the tree under it. */
+    ROOT,
+    /** The other projects' part: the projects kept besides the open one. */
+    OTHERS
+  }
+
+  /**
+   * Which parts are open. Value type.
+   *
+   * <p>Law ({@code PanelSectionsLawsTest}): folding a part twice leaves every part as it was, and
+   * folding one leaves the others.
+   */
+  public record Sections(boolean working, boolean root, boolean others) {
+
+    /** Every part open. */
+    public static final Sections OPEN = new Sections(true, true, true);
+
+    /** Whether {@code s} is open. */
+    public boolean open(Section s) {
+      return switch (s) {
+        case WORKING -> working;
+        case ROOT -> root;
+        case OTHERS -> others;
+      };
+    }
+
+    /** These parts with {@code s} folded when open, opened when folded. */
+    public Sections folded(Section s) {
+      return new Sections(
+          s == Section.WORKING ? !working : working,
+          s == Section.ROOT ? !root : root,
+          s == Section.OTHERS ? !others : others);
+    }
   }
 
   /** A right-click menu at {@code at} about {@code target}. Value type. */
@@ -97,26 +147,30 @@ public record Panel(
   }
 
   public Panel compact(boolean c) {
-    return new Panel(c, nodeModules, menu, naming, alert, display);
+    return new Panel(c, nodeModules, menu, naming, alert, display, sections);
   }
 
   public Panel nodeModules(boolean n) {
-    return new Panel(compact, n, menu, naming, alert, display);
+    return new Panel(compact, n, menu, naming, alert, display, sections);
   }
 
   public Panel menu(Optional<Menu> m) {
-    return new Panel(compact, nodeModules, m, naming, alert, display);
+    return new Panel(compact, nodeModules, m, naming, alert, display, sections);
   }
 
   public Panel naming(Optional<Naming> n) {
-    return new Panel(compact, nodeModules, menu, n, alert, display);
+    return new Panel(compact, nodeModules, menu, n, alert, display, sections);
   }
 
   public Panel alert(Optional<Alert> a) {
-    return new Panel(compact, nodeModules, menu, naming, a, display);
+    return new Panel(compact, nodeModules, menu, naming, a, display, sections);
   }
 
   public Panel display(Display d) {
-    return new Panel(compact, nodeModules, menu, naming, alert, d);
+    return new Panel(compact, nodeModules, menu, naming, alert, d, sections);
+  }
+
+  public Panel sections(Sections s) {
+    return new Panel(compact, nodeModules, menu, naming, alert, display, s);
   }
 }

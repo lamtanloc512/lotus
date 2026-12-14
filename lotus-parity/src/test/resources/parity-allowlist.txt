@@ -10,3 +10,5 @@ project-picker-title-bar dark: the same title bar as title-bar
 untitled-title-bar dark: the same title bar as title-bar
 agent-trajectory dark: rows that light and open their detail (ADR 0133)
 agent-statistics dark: one table of turns and steps (ADR 0134)
+folder-panel light: Working Project and Other Projects as folding parts, the root row folds the tree
+folder-panel dark: Working Project and Other Projects as folding parts, the root row folds the tree

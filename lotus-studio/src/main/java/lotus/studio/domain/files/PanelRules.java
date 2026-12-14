@@ -148,6 +148,17 @@ public final class PanelRules {
    * {@code f} itself when {@code path} is not inside the root.
    */
   public static Folder revealed(Folder f, Path path) {
+    var r = revealedIn(f, path);
+    if (r == f) {
+      return f;
+    }
+    var s = r.panel().sections();
+    return s.working() && s.root()
+        ? r
+        : r.panel(r.panel().sections(new Panel.Sections(true, true, s.others())));
+  }
+
+  private static Folder revealedIn(Folder f, Path path) {
     var jdk = jdkHolding(f, path);
     if (jdk.isPresent()) {
       var open = new HashSet<>(f.open());
@@ -263,5 +274,21 @@ public final class PanelRules {
             .filter(z -> z.getFileSystem() == path.getFileSystem() && path.startsWith(z))
             .filter(z -> !path.equals(z))
         : Optional.empty();
+  }
+
+  /**
+   * The projects of {@code projects} besides the one the open folder {@code root} belongs to
+   * ({@code owner} when git named it), in their order: what Other Projects lists.
+   *
+   * <p>Laws: the list keeps the projects' order and holds neither the open folder's project nor a
+   * repeat; with no folder open it is every project.
+   */
+  public static List<Path> others(List<Path> projects, Optional<Path> owner, Optional<Path> root) {
+    var mine = root.map(r -> lotus.studio.domain.agent.ProjectSessions.project(projects, owner, r));
+    return projects.stream()
+        .filter(p -> mine.isEmpty() || !p.equals(mine.get()))
+        .filter(p -> root.isEmpty() || !p.equals(root.get()))
+        .distinct()
+        .toList();
   }
 }

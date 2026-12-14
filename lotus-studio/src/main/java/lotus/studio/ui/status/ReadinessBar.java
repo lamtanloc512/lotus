@@ -54,10 +54,28 @@ public final class ReadinessBar {
     }
   }
 
-  /** The folder panel's mark: shown only while the folder needs something. */
-  public static Optional<Node<Message>> mark(Studio s, Kit<Message> k) {
+  /**
+   * The folder panel's mark where room is short: the red dot alone, saying how many things the
+   * folder needs when the pointer rests on it, and pressed for the same menu.
+   */
+  public static Optional<Node<Message>> dot(Studio s, Kit<Message> k) {
     var needs = Readiness.of(s);
-    return needs.isEmpty() ? Optional.empty() : Optional.of(notReady(k, needs.size()));
+    if (needs.isEmpty()) {
+      return Optional.empty();
+    }
+    var t = k.theme();
+    var said = needs.size() == 1 ? "Not ready" : "Not ready (" + needs.size() + ")";
+    return Optional.of(
+        k.quiet(
+                k.ui()
+                    .row(k.tabDot(t.destructive()))
+                    .align(Align.CENTER)
+                    .height(t.space(5))
+                    .radius(t.radiusSm())
+                    .padding(Insets.symmetric(0, t.space(1.5f))))
+            .onPressAt(ReadinessBar::open)
+            .tooltip(said + ": the project is not ready to build")
+            .access(lotus.api.Access.of(lotus.api.Role.BUTTON).label(said)));
   }
 
   private static Node.Box<Message> notReady(Kit<Message> k, int count) {

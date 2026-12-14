@@ -48,7 +48,7 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                       "folder-panel",
                       Scene.BASE,
                       around(text("PROJECT"), r -> r.height() > 300),
-                      around(text("PROJECT"), r -> r.height() > 300)),
+                      around(text("WORKING PROJECT"), r -> r.height() > 300)),
                   new Region("tab-strip", Scene.BASE, keyStarting("tab-"), keyStarting("TabKey[")),
                   new Region("code-area", Scene.BASE, keyStarting("doc-"), keyStarting("doc:")),
                   new Region(

@@ -97,6 +97,13 @@ public sealed interface PanelMessage extends Message {
   /** Pick {@code path}'s row, unfolding the folders above it and listing those not listed. */
   record RevealInPanel(Path path) implements PanelMessage {}
 
+  /** Fold the panel's part {@code section} when open, open it when folded. */
+  record Fold(Panel.Section section) implements PanelMessage {
+    public Fold {
+      java.util.Objects.requireNonNull(section, "section");
+    }
+  }
+
   /**
    * Open or close a package row that stands for {@code chain}: every folder of it, so the folders
    * stay open when packages are no longer compacted.

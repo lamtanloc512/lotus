@@ -130,13 +130,20 @@ public final class FolderView {
         }
       };
 
-  /** The panel for {@code s}. */
+  /**
+   * The panel for {@code s}: Working Project, the open folder's tree with its actions, and Other
+   * Projects, the projects kept besides it, each pressed to open it; either part folds by its
+   * heading, and the tree's root row folds the tree.
+   */
   public static Node<Message> panel(Studio s, Kit<Message> k) {
     var ui = k.ui();
-    var t = k.theme();
     var f = s.folder();
+    var sections = f.panel().sections();
+    var pickers = s.pickers();
+    var others = PanelRules.others(pickers.projects(), pickers.owner(), f.root());
+    var parts = new ArrayList<Node<Message>>();
     if (f.root().isEmpty()) {
-      return ui.column(
+      parts.add(
           header(
               k,
               "No Folder",
@@ -146,55 +153,153 @@ public final class FolderView {
                       (Message) new FilesMessage.Choose(),
                       Kit.Size.XS,
                       "Open Folder… (" + KeyLabels.of("mod-o") + ")"))));
+    } else {
+      var root = f.root().get();
+      var shown = s.editors().current().map(Tab::file).filter(p -> inProject(root, p));
+      parts.add(
+          section(
+              k,
+              "Working Project",
+              Panel.Section.WORKING,
+              sections.working(),
+              sections.working() ? actions(s, shown, k) : ui.row()));
+      if (sections.working()) {
+        f.panel().naming().ifPresent(n -> parts.add(naming(f, n, k)));
+        var o = s.inUse().options();
+        boolean tints =
+            o.bool("git.enable_status")
+                && o.bool("project_panel.git_status")
+                && !o.bool("git.disable_git");
+        parts.add(
+            tree(
+                f,
+                tints ? s.git().repo() : Optional.empty(),
+                f.selected().or(() -> shown),
+                RowLook.of(o, s.inUse().viewing().codeSize()),
+                k));
+      }
     }
-    var root = f.root().get();
-    var shown = s.editors().current().map(Tab::file).filter(p -> inProject(root, p));
+    if (!others.isEmpty()) {
+      parts.add(
+          section(
+              k,
+              "Other Projects",
+              Panel.Section.OTHERS,
+              sections.others(),
+              ui.row(
+                  k.text(String.valueOf(others.size()), Type.XS)
+                      .color(k.theme().mutedForeground()))));
+      if (sections.others()) {
+        var list = others(others, k);
+        boolean treeShown = f.root().isPresent() && sections.working();
+        parts.add(treeShown ? list.maxHeight(k.theme().space(64)) : list.grow(1));
+      }
+    }
+    @SuppressWarnings("unchecked")
+    Node<Message>[] column = parts.toArray(Node[]::new);
+    var panel = ui.column(column);
+    return f.root()
+        .<Node<Message>>map(root ->
+            panel.onContextMenu(a -> new PanelMessage.ShowMenu(new Panel.OnFolder(root, true), a)))
+        .orElse(panel);
+  }
+
+  /** The working project's actions: Reveal Active File, Expand, Collapse All and the options. */
+  private static Node.Box<Message> actions(Studio s, Optional<Path> shown, Kit<Message> k) {
+    var ui = k.ui();
     Node<Message> locate =
         shown
             .<Node<Message>>map(p ->
                 k.iconButton(
                     Icons.CROSSHAIR, (Message) new PanelMessage.RevealInPanel(p), Kit.Size.XS))
             .orElseGet(() -> ui.row());
-    var actions =
-        ui.row(
-                ReadinessBar.mark(s, k).orElseGet(() -> ui.row()),
-                locate,
-                k.iconButton(
-                    Icons.CHEVRONS_UP_DOWN,
-                    (Message) new PanelMessage.ExpandSelected(),
-                    Kit.Size.XS,
-                    "Expand Selected"),
-                k.iconButton(
-                    Icons.CHEVRONS_DOWN_UP,
-                    (Message) new PanelMessage.CollapseAll(),
-                    Kit.Size.XS,
-                    "Collapse All"),
-                k.iconMenuButton(
-                    Icons.ELLIPSIS,
-                    at -> (Message) new PanelMessage.ShowMenu(new Panel.Options(), at),
-                    Kit.Size.XS,
-                    "Options"))
-            .align(Align.CENTER);
-    var parts = new ArrayList<Node<Message>>();
-    parts.add(header(k, "Project", actions));
-    f.panel().naming().ifPresent(n -> parts.add(naming(f, n, k)));
-    var o = s.inUse().options();
-    boolean tints =
-        o.bool("git.enable_status")
-            && o.bool("project_panel.git_status")
-            && !o.bool("git.disable_git");
-    parts.add(
-        tree(
-            f,
-            tints ? s.git().repo() : Optional.empty(),
-            f.selected().or(() -> shown),
-            RowLook.of(o, s.inUse().viewing().codeSize()),
-            k));
-    @SuppressWarnings("unchecked")
-    Node<Message>[] column = parts.toArray(Node[]::new);
-    return ui.column(column)
-        .onContextMenu(a -> new PanelMessage.ShowMenu(new Panel.OnFolder(root, true), a));
+    return ui.row(
+            ReadinessBar.dot(s, k).orElseGet(() -> ui.row()),
+            locate,
+            k.iconButton(
+                Icons.CHEVRONS_UP_DOWN,
+                (Message) new PanelMessage.ExpandSelected(),
+                Kit.Size.XS,
+                "Expand Selected"),
+            k.iconButton(
+                Icons.CHEVRONS_DOWN_UP,
+                (Message) new PanelMessage.CollapseAll(),
+                Kit.Size.XS,
+                "Collapse All"),
+            k.iconMenuButton(
+                Icons.ELLIPSIS,
+                at -> (Message) new PanelMessage.ShowMenu(new Panel.Options(), at),
+                Kit.Size.XS,
+                "Options"))
+        .align(Align.CENTER);
   }
+
+  /**
+   * A part's heading: a chevron, its title in small capitals and {@code actions} at its right; a
+   * press folds or opens the part.
+   */
+  private static Node.Box<Message> section(
+      Kit<Message> k, String title, Panel.Section which, boolean open, Node.Box<Message> actions) {
+    var t = k.theme();
+    var label =
+        k.text(title.toUpperCase(Locale.ROOT), Type.XS)
+            .fontWeight(FontWeight.SEMI_BOLD)
+            .color(t.mutedForeground())
+            .maxLines(1)
+            .grow(1);
+    var chevron =
+        k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 14).color(t.mutedForeground());
+    return k.ui()
+        .row(
+            k.ui().row(chevron, label).gap(t.space(1)).align(Align.CENTER).clip().grow(1).giveUp(1),
+            actions)
+        .gap(t.space(2))
+        .align(Align.CENTER)
+        .height(t.space(9))
+        .padding(Insets.symmetric(0, t.space(2)))
+        .onPress(new PanelMessage.Fold(which))
+        .access(Access.of(Role.BUTTON).label(title).expanded(open));
+  }
+
+  /** The other projects' rows, kept while the list and the theme stay the same. */
+  private static Node.Box<Message> others(List<Path> projects, Kit<Message> k) {
+    var t = k.theme();
+    var kept = OTHERS;
+    if (kept != null && kept.projects().equals(projects) && kept.theme() == t) {
+      return kept.node();
+    }
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    for (var p : projects) {
+      var name = p.getFileName() == null ? p.toString() : p.getFileName().toString();
+      var item =
+          k.item(
+                  Kit.Size.DEFAULT,
+                  false,
+                  List.of(
+                      k.slot(FileSymbols.folder(k, name, false)),
+                      k.text(name, Type.SM).color(t.foreground()).maxLines(1).noWrap(),
+                      k.text(shown(HOME, p), Type.XS)
+                          .color(t.mutedForeground())
+                          .maxLines(1)
+                          .noWrap()
+                          .grow(1)
+                          .giveUp(1)))
+              .onPress(new FilesMessage.Open(p))
+              .access(Access.of(Role.BUTTON).label("Open " + name));
+      rows.add(item.key(p.toString()));
+    }
+    var node =
+        k.ui()
+            .column(k.ui().column(rows).padding(Insets.symmetric(t.space(1), t.space(2))))
+            .scrollY()
+            .access(Access.of(Role.LIST).label("Other Projects"));
+    OTHERS = new KeptOthers(List.copyOf(projects), t, node);
+    return node;
+  }
+
+  private record KeptOthers(List<Path> projects, Object theme, Node.Box<Message> node) {}
+
+  private static volatile KeptOthers OTHERS;
 
   /** Whether {@code path} lies inside the project {@code root}, the root left out. */
   private static boolean inProject(Path root, Path path) {
@@ -359,7 +464,7 @@ public final class FolderView {
                 : e.folder() ? shaped(k, r.shape(), label, r.open()) : FileSymbols.file(k, label);
     Message press =
         r.project()
-            ? new PanelMessage.CloseMenu()
+            ? new PanelMessage.Fold(Panel.Section.ROOT)
             : !e.folder()
                 ? new FilesMessage.Select(e.path())
                 : r.chain().isEmpty()

@@ -49,18 +49,21 @@ public final class ProjectTree {
     f.root()
         .ifPresent(r -> {
           var facts = f.facts();
+          boolean open = f.panel().sections().root();
           out.add(
               new Folder.Row(
                   new Entry(r, true),
                   0,
-                  true,
+                  open,
                   facts.modules().contains(r) ? Shape.MODULE : Shape.PLAIN,
                   List.of(),
                   Shelf.PLAIN,
                   0,
                   true));
-          walk(f, r, 1, within(facts, r), Shelf.PLAIN, out);
-          shelf(f, r, out);
+          if (open) {
+            walk(f, r, 1, within(facts, r), Shelf.PLAIN, out);
+            shelf(f, r, out);
+          }
         });
     var rows = List.copyOf(out);
     LAST.set(new Last(f, rows));

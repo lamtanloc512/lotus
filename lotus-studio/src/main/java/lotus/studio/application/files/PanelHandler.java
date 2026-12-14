@@ -152,6 +152,12 @@ public final class PanelHandler implements Handler<PanelMessage> {
               Copies.copy(text, r -> new PanelMessage.Done("Copy", r)));
       case PanelMessage.Done(var what, var result) ->
           Next.of(result.fold(ok -> s, e -> s.notice(what + " failed: " + e)));
+      case PanelMessage.Fold(var section) ->
+          Next.of(
+              closed.folder(
+                  closed
+                      .folder()
+                      .panel(p.sections(p.sections().folded(section)).menu(Optional.empty()))));
       case PanelMessage.RevealInPanel(var path) -> {
         var after = PanelRules.revealed(closed.folder(), path);
         Cmd<Message> lists = Cmd.none();
