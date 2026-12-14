@@ -16,6 +16,7 @@ import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.lsp.CodeRules;
 import lotus.studio.domain.lsp.DecorMessage;
 import lotus.studio.domain.lsp.Decorations;
+import lotus.studio.domain.syntax.Languages;
 
 /**
  * The shown text's inlay hints and semantic colours (ADR 0139): asked of its server once the text
@@ -88,7 +89,8 @@ public final class DecorHandler implements Handler<DecorMessage> {
                   Decorations.RETRY, new DecorMessage.Due(file, text, DecorFollows.top(s, file))));
         }
         var now = d.map(Tab.Doc::text).orElse(text);
-        var fresh = Decorations.placed(text, given, lines);
+        var keywords = d.map(x -> Languages.keywords(x.language())).orElse(java.util.Set.of());
+        var fresh = Decorations.placed(text, given, lines, keywords);
         if (!tokens) {
           fresh = fresh.marks(e.text().equals(text) ? e.marks() : List.of());
         }

@@ -334,6 +334,18 @@ public record Decorations(Map<Path, Decorations.Entry> docs) {
    * Pure.
    */
   public static Entry placed(Rope text, Answer answer, Lines lines) {
+    return placed(text, answer, lines, Set.of());
+  }
+
+  /** The longest word a keyword list holds that the check looks at ({@code synchronized}). */
+  private static final int KEYWORD_LENGTH = 16;
+
+  /**
+   * As {@link #placed(Rope, Answer, Lines)}, leaving out a token whose text is one of {@code
+   * keywords}: what the highlighter colours as a keyword keeps that colour wherever the server's
+   * answer reaches or not ({@code var}, which a server colours as the type it stands for).
+   */
+  public static Entry placed(Rope text, Answer answer, Lines lines, Set<String> keywords) {
     var hints = new ArrayList<Placed>(answer.hints().size());
     for (var h : answer.hints()) {
       if (h.at().line() < text.lineCount()) {
@@ -350,6 +362,11 @@ public record Decorations(Map<Path, Decorations.Entry> docs) {
       }
       int start = Math.max(reached, Lsp.indexInLines(text, new Lsp.Pos(t.line(), t.character())));
       int end = Math.min(start + t.length(), text.lineEnd(t.line()));
+      if (!keywords.isEmpty()
+          && end > start
+          && keywords.contains(text.subSequence(start, end).toString())) {
+        continue;
+      }
       if (end > start) {
         marks.add(new Mark(start, end, scope.get()));
         reached = end;

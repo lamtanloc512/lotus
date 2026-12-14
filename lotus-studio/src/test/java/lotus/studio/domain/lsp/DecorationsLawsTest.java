@@ -32,6 +32,22 @@ class DecorationsLawsTest {
   record Case(
       String text, List<Lsp.Hint> hints, List<Lsp.Token> tokens, int from, int to, String with) {}
 
+  @net.jqwik.api.Example
+  void aKeywordKeepsItsColourWhateverTheServerCallsIt() {
+    var text = Rope.of("var x = 1;\n");
+    var answer =
+        new Decorations.Answer(
+            List.of(),
+            List.of(
+                new Lsp.Token(0, 0, 3, "class", List.of()),
+                new Lsp.Token(0, 4, 1, "variable", List.of())));
+    var lines = new Decorations.Lines(0, 1);
+    var keyed = Decorations.placed(text, answer, lines, java.util.Set.of("var", "int"));
+    assertThat(keyed.marks()).extracting(Decorations.Mark::start).containsExactly(4);
+    var plain = Decorations.placed(text, answer, lines);
+    assertThat(plain.marks()).extracting(Decorations.Mark::start).containsExactly(0, 4);
+  }
+
   @Property(tries = 400)
   void placedHintsAndMarksAreSortedInsideAndOnOneLine(@ForAll("cases") Case c) {
     var text = Rope.of(c.text());

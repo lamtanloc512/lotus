@@ -77,3 +77,7 @@ theme, so every frame and every pane gets the same instances and nothing is done
   asks the hints only once it rests, the tokens kept; a server's refresh asks again),
   `DecorViewLawsTest` (switches off draw nothing, same entry gives the same instances), and the
   headless `StudioDecorTest`.
+- A token over a word the file's highlighter colours as a keyword is left out
+  (`Languages.keywords`, `Decorations.placed` with them): `var`, which a Java server colours as the
+  type it stands for, keeps the keyword's colour whether the server's answer reaches its line yet or
+  not, so it no longer changes colour while a line is edited.

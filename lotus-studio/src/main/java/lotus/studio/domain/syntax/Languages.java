@@ -457,13 +457,17 @@ public final class Languages {
         List.of(language, syntax), k -> lexer(language, Palette.of(syntax, language.scope())));
   }
 
+  /** The words {@code language}'s highlighter colours as keywords; none for a language without. */
+  public static Set<String> keywords(Language language) {
+    return language.keywords().equals("scala")
+        ? SCALA
+        : KEYWORDS.getOrDefault(
+            language.keywords(),
+            LanguageCatalog.KEYWORDS.getOrDefault(language.keywords(), Set.of()));
+  }
+
   private static Highlighter lexer(Language language, Palette p) {
-    var keywords =
-        language.keywords().equals("scala")
-            ? SCALA
-            : KEYWORDS.getOrDefault(
-                language.keywords(),
-                LanguageCatalog.KEYWORDS.getOrDefault(language.keywords(), Set.of()));
+    var keywords = keywords(language);
     return switch (language.lexer()) {
       case "c" ->
           clike(

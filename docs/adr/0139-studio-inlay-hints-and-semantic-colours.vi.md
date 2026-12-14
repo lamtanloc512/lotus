@@ -74,3 +74,7 @@ hình và mọi pane nhận cùng các instance và không có việc gì làm m
   dòng trên cùng, cuộn trong các dòng đã hỏi không hỏi gì và cuộn qua chúng chỉ hỏi hint khi nghỉ,
   token được giữ; refresh của server làm hỏi lại), `DecorViewLawsTest`
   (công tắc tắt thì không vẽ gì, cùng entry cho cùng instance), và `StudioDecorTest` headless.
+- Token nằm trên một chữ mà bộ tô cú pháp của file coi là keyword thì bị bỏ
+  (`Languages.keywords`, `Decorations.placed` với danh sách đó): `var`, mà server Java tô như kiểu nó
+  đại diện, giữ màu keyword dù câu trả lời của server đã tới dòng đó hay chưa, nên không còn đổi màu
+  khi đang sửa một dòng.
