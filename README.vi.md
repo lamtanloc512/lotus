@@ -74,35 +74,33 @@ Mỗi bản mang sẵn Java runtime riêng, nên không cần cài gì thêm. G�
 
 Lotuspad theo chế độ sáng hay tối của hệ thống. `--dark` hoặc `--light` để chọn khác.
 
+Từ bản phát hành tới, editor là Lotus Studio, Lotuspad dựng lại theo từng tầng ([ADR 0144](docs/adr/0144-lotus-studio-replaces-lotuspad.vi.md)): các file mang tên `LotusStudio-<version>-…` với cùng đuôi, và `lotus-studio [thư mục | file]` mở một thư mục hay một file.
+
 <details>
 <summary><b>Build từ mã nguồn</b></summary>
 
 Cần JDK 25 và Maven 3.9. Trên Linux, Skia cần thêm `libegl1`.
 
 ```bash
-mvn -q install -DskipTests
+mvn -q -pl lotus-studio -am install -DskipTests
 ```
 
 ```bash
-mvn -q -pl lotus-pad dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+java --enable-native-access=ALL-UNNAMED -jar lotus-studio/target/quarkus-app/quarkus-run.jar .
+```
+
+Để tự đóng gói, chạy một trong các lệnh sau sau lần build đó:
+
+```bash
+lotus-studio/packaging/macos/build-app.sh arm64 target/dist   # hoặc x64; chỉ trên Mac cùng CPU
 ```
 
 ```bash
-java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/classes:$(cat lotus-pad/target/cp.txt)" lotus.pad.Lotuspad .
-```
-
-Để tự đóng gói, chạy một trong các lệnh sau sau khi `mvn -q install -DskipTests`:
-
-```bash
-lotus-pad/packaging/macos/build-app.sh arm64 target/dist      # hoặc x64; trên Mac cùng CPU thì có cả AOT cache
+lotus-studio/packaging/linux/build-appimage.sh target/dist     # trên Linux; cần appimagetool
 ```
 
 ```bash
-lotus-pad/packaging/linux/build-appimage.sh target/dist        # trên Linux; cần appimagetool
-```
-
-```bash
-lotus-pad/packaging/windows/build-windows.sh target/dist       # trên Windows, trong Git Bash; cần Inno Setup 6
+lotus-studio/packaging/windows/build-windows.sh target/dist    # trên Windows, trong Git Bash; cần Inno Setup 6
 ```
 
 [Workflow phát hành](.github/workflows/release.yml) build cả sáu file cho mỗi tag `v*`, rồi ký và notarize app macOS ([Phát hành](CONTRIBUTING.vi.md#phát-hành)).

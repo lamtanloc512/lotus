@@ -74,35 +74,33 @@ carries its own Java runtime, so there is nothing else to install. Report what b
 
 Lotuspad follows the system's light or dark mode. `--dark` or `--light` overrides it.
 
+From the next release the editor is Lotus Studio, Lotuspad rebuilt in layers ([ADR 0144](docs/adr/0144-lotus-studio-replaces-lotuspad.md)): the files are named `LotusStudio-<version>-…` with the same endings, and `lotus-studio [folder | file]` opens a folder or a file.
+
 <details>
 <summary><b>Build from source</b></summary>
 
 You need JDK 25 and Maven 3.9. On Linux, Skia also needs `libegl1`.
 
 ```bash
-mvn -q install -DskipTests
+mvn -q -pl lotus-studio -am install -DskipTests
 ```
 
 ```bash
-mvn -q -pl lotus-pad dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+java --enable-native-access=ALL-UNNAMED -jar lotus-studio/target/quarkus-app/quarkus-run.jar .
+```
+
+To package it yourself, run one of these after that build:
+
+```bash
+lotus-studio/packaging/macos/build-app.sh arm64 target/dist   # or x64; on a Mac of that CPU only
 ```
 
 ```bash
-java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/classes:$(cat lotus-pad/target/cp.txt)" lotus.pad.Lotuspad .
-```
-
-To package it yourself, run one of these after `mvn -q install -DskipTests`:
-
-```bash
-lotus-pad/packaging/macos/build-app.sh arm64 target/dist      # or x64; on a Mac of that CPU it gets its AOT cache
+lotus-studio/packaging/linux/build-appimage.sh target/dist     # on Linux; needs appimagetool
 ```
 
 ```bash
-lotus-pad/packaging/linux/build-appimage.sh target/dist        # on Linux; needs appimagetool
-```
-
-```bash
-lotus-pad/packaging/windows/build-windows.sh target/dist       # on Windows, in Git Bash; needs Inno Setup 6
+lotus-studio/packaging/windows/build-windows.sh target/dist    # on Windows, in Git Bash; needs Inno Setup 6
 ```
 
 The [release workflow](.github/workflows/release.yml) builds all six files for every `v*` tag and signs and notarizes the macOS apps ([Releasing](CONTRIBUTING.md#releasing)).
