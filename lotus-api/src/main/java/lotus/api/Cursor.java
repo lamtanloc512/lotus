@@ -6,9 +6,9 @@ package lotus.api;
  * system pointer.
  *
  * <p>Without a style, the runtime shows {@link #TEXT} over text inputs and over an editor's text, a
- * resize shape over a box that is dragged ({@link Handler.OnDrag}) and {@link #ARROW} elsewhere,
- * buttons included, as macOS does. A pointing {@link #HAND} is for what opens something else, like
- * a link.
+ * resize shape over a box that is dragged ({@link Handler.OnDrag}), {@link #MOVE} over one that is
+ * also pressed (moved to another place) and {@link #ARROW} elsewhere, buttons included, as macOS
+ * does. A pointing {@link #HAND} is for what opens something else, like a link.
  */
 public enum Cursor {
   /** The default pointer. */
@@ -26,5 +26,7 @@ public enum Cursor {
   /** A cross: for picking a point. */
   CROSSHAIR,
   /** While the program works and the pointer cannot do anything useful. */
-  WAIT
+  WAIT,
+  /** A closed hand: while something is dragged to another place, as a tab is (ADR 0137). */
+  MOVE
 }

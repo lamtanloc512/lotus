@@ -59,10 +59,11 @@ import lotus.motion.Track;
  * its {@link NodeId}, so it survives re-renders.
  *
  * <p><b>Keys.</b> A focused text input keeps its editing shortcuts ({@link EditKeys}) and typing
- * keys (printable without Control or Command) for itself; while an input method is composing, it
- * keeps every key. Any other key goes to the {@link lotus.api.Handler.OnKey} bindings on the path
- * from the focused node up to the root, deepest first, and the first match sends its message.
- * Unbound, Tab moves focus and Enter or Space presses a focused button.
+ * keys (printable and not a shortcut: without Control or Command, nor Alt off macOS, {@link
+ * Keystroke#isShortcut(Platform)}) for itself; while an input method is composing, it keeps every
+ * key. Any other key goes to the {@link lotus.api.Handler.OnKey} bindings on the path from the
+ * focused node up to the root, deepest first, and the first match sends its message. Unbound, Tab
+ * moves focus and Enter or Space presses a focused button.
  *
  * <p><b>Text.</b> Typed text arrives separately from keys ({@link TextInput}), as the operating
  * system's text system produces it, so dead keys and layouts work. Every change to a field's text
@@ -2307,7 +2308,7 @@ public final class Interaction {
             s.pointer(),
             s.focus(),
             s.selecting(),
-            k.isShortcut() ? Optional.of(k.key()) : Optional.<KeyCode>empty(),
+            k.isShortcut(platform) ? Optional.of(k.key()) : Optional.<KeyCode>empty(),
             s.blurred(),
             s.scroll(),
             s.hover(),
@@ -2368,7 +2369,7 @@ public final class Interaction {
         }
         return applyArea(state, command.get(), area.get(), editor.get(), target.get(), text, out);
       }
-      if (k.key().printable() && !k.isShortcut()) {
+      if (k.key().printable() && !k.isShortcut(platform)) {
         return state;
       }
     }
@@ -2380,7 +2381,7 @@ public final class Interaction {
       if (command.isPresent()) {
         return apply(state, command.get(), edit.get(), field.get(), out);
       }
-      if (k.key().printable() && !k.isShortcut()) {
+      if (k.key().printable() && !k.isShortcut(platform)) {
         return state; // its text arrives as TextInput
       }
     }
@@ -2397,7 +2398,7 @@ public final class Interaction {
         out.add(new Send<>(heard.get()));
         return state;
       }
-      if (on.text().isPresent() && k.key().printable() && !k.isShortcut()) {
+      if (on.text().isPresent() && k.key().printable() && !k.isShortcut(platform)) {
         return state; // its text arrives as TextInput
       }
     }

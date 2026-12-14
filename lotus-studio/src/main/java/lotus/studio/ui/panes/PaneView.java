@@ -209,17 +209,16 @@ public final class PaneView {
     return landing(s, k, l, pills(s, k, l)).key(new Panes.StripKey(l.id()));
   }
 
-  /** {@code row}, outlined while a dragged tab would land after the last of pane {@code l}'s. */
+  /** {@code row}: where a dragged tab lands is marked by the pills' bars ({@link #pills}). */
   private static Node.Box<Message> landing(
       Studio s, Kit<Message> k, Panes.Leaf l, Node.Box<Message> row) {
-    var landing =
-        s.editors()
-            .panes()
-            .drop()
-            .flatMap(Panes.Drop::strip)
-            .filter(x -> x.leaf() == l.id() && x.onto().isEmpty())
-            .isPresent();
-    return landing ? row.border(1, k.theme().primary()) : row;
+    return row;
+  }
+
+  /** The bar that marks where a dragged tab lands (ADR 0137): the primary colour, two wide. */
+  private static Node.Box<Message> bar(Kit<Message> k) {
+    var t = k.theme();
+    return k.ui().row().width(2).height(t.space(5)).radius(1).background(t.primary());
   }
 
   /**
@@ -233,6 +232,13 @@ public final class PaneView {
     for (var file : l.tabs()) {
       e.tab(file)
           .ifPresent(tab -> tabs.add(pill(s, k, l, tab, drop.filter(d -> lands(d, l, file)))));
+    }
+    boolean atEnd =
+        drop.flatMap(Panes.Drop::strip)
+            .filter(x -> x.leaf() == l.id() && x.onto().isEmpty())
+            .isPresent();
+    if (atEnd) {
+      tabs.add(bar(k).key("drop-end"));
     }
     return ui.row(tabs)
         .gap(k.theme().space(1))
@@ -303,7 +309,14 @@ public final class PaneView {
             .onContextMenu(a ->
                 new PanesMessage.In(l.id(), new MenuMessage.Show(new ContextMenu.OnTab(file), a)));
     if (landing.isPresent()) {
-      pill = pill.border(1, t.primary());
+      var files = s.editors().tabs().stream().map(Tab::file).toList();
+      boolean after = Panes.after(files, landing.get().file(), file);
+      var marker =
+          (after ? ui.row(ui.spacer(), bar(k)) : ui.row(bar(k), ui.spacer()))
+              .align(Align.CENTER)
+              .passThrough(true);
+      return new Node.Box<Message>(Axis.STACK, List.of(pill, marker), Style.empty(), List.of())
+          .key(new Panes.TabKey(l.id(), file));
     }
     return pill.key(new Panes.TabKey(l.id(), file));
   }

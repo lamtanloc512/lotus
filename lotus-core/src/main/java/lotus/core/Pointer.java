@@ -158,14 +158,14 @@ public final class Pointer {
   /**
    * The shape the pointer keeps for the whole of drag {@code d}: the dragged box's own cursor when
    * its style sets one; else, for a box that is also pressed (a tab moved to another place), the
-   * arrow, since nothing is resized; else resize arrows along the axis ({@link
-   * #shape(lotus.api.Handler.OnDrag)}), as a splitter's.
+   * closed hand ({@link Cursor#MOVE}, ADR 0137), since nothing is resized; else resize arrows along
+   * the axis ({@link #shape(lotus.api.Handler.OnDrag)}), as a splitter's.
    */
   public static Cursor shape(Dragging<?> d) {
     if (d.target().content() instanceof Node.Box<?> b && b.style().cursor().isPresent()) {
       return b.style().cursor().get();
     }
-    return HitTest.pressable(d.target()) ? Cursor.ARROW : shape(d.drag());
+    return HitTest.pressable(d.target()) ? Cursor.MOVE : shape(d.drag());
   }
 
   /** The deepest node under {@code at} that can be dragged, with its handler. */

@@ -174,4 +174,99 @@ class StudioPanesTest {
     assertThat(next.state().editors().tabs()).extracting(Tab::file).containsExactly(b, a);
     assertThat(Rope.of(text(next, a))).isEqualTo(Rope.of("one\ntwo\n"));
   }
+
+  @Test
+  void aDraggedTabShowsABarWhereItWouldLand() throws Exception {
+    var c = project.resolve("c.txt");
+    Files.writeString(c, "sea\n");
+    var app = opened();
+    app.send(new EditorMessage.Keep(b)).settle();
+    app.send(new EditorMessage.Keep(a)).settle();
+    app.send(new EditorMessage.Open(c)).settle().send(new EditorMessage.Keep(c)).settle();
+    var leaf = app.state().editors().panes().leaves().getFirst();
+    var order = leaf.tabs();
+    assertThat(order).hasSize(3);
+    var first = order.getFirst();
+    var last = order.getLast();
+    assertThat(barX(app)).isEmpty();
+    app.send(drag(leaf.id(), last, first, lotus.api.Drag.Phase.MOVE)).settle();
+    assertThat(
+            app.state()
+                .editors()
+                .panes()
+                .drop()
+                .flatMap(lotus.studio.domain.editor.Panes.Drop::strip))
+        .contains(
+            new lotus.studio.domain.editor.Panes.Landing(leaf.id(), java.util.Optional.of(first)));
+    shot(app, "studio-tab-drop-before");
+    assertThat(barX(app).orElseThrow())
+        .as("the bar is before the tab it lands before")
+        .isLessThan(textX(app, first.getFileName().toString()));
+    app.send(drag(leaf.id(), last, first, lotus.api.Drag.Phase.END)).settle();
+    assertThat(barX(app)).isEmpty();
+    var moved = app.state().editors().panes().leaves().getFirst().tabs();
+    app.send(drag(leaf.id(), moved.getFirst(), moved.getLast(), lotus.api.Drag.Phase.MOVE))
+        .settle();
+    shot(app, "studio-tab-drop-after");
+    assertThat(barX(app).orElseThrow())
+        .as("the bar is after the tab it lands after")
+        .isGreaterThan(textX(app, moved.getLast().getFileName().toString()));
+  }
+
+  /** The x of the drop bar in the frame, if one is drawn: a box two wide in the primary colour. */
+  private static java.util.Optional<Float> barX(Headless<Studio, Message> app) {
+    var p = app.state().look().theme().primary();
+    var colour = String.format("#%02X%02X%02X%02X", p.alpha(), p.red(), p.green(), p.blue());
+    var m =
+        java.util.regex.Pattern.compile(
+                "\\[([0-9.]+),[0-9.]+ 2x[0-9.]+\\] background=" + colour + " radius=1 width=2")
+            .matcher(app.dump());
+    return m.find()
+        ? java.util.Optional.of(Float.parseFloat(m.group(1)))
+        : java.util.Optional.empty();
+  }
+
+  /** The x of the first text {@code s} in the frame. */
+  private static float textX(Headless<Studio, Message> app, String s) {
+    var m =
+        java.util.regex.Pattern.compile(
+                "text \"" + java.util.regex.Pattern.quote(s) + "\" \\[([0-9.]+),")
+            .matcher(app.dump());
+    assertThat(m.find()).isTrue();
+    return Float.parseFloat(m.group(1));
+  }
+
+  private static PanesMessage.DragTab drag(
+      int leaf, Path file, Path over, lotus.api.Drag.Phase phase) {
+    return new PanesMessage.DragTab(
+        leaf,
+        file,
+        new lotus.api.Drag(
+            phase,
+            0,
+            0,
+            0,
+            0,
+            lotus.api.Drag.Room.NONE,
+            phase == lotus.api.Drag.Phase.END
+                ? java.util.List.of()
+                : java.util.List.of(new lotus.studio.domain.editor.Panes.TabKey(leaf, over))));
+  }
+
+  private static void shot(Headless<Studio, Message> app, String name) throws IOException {
+    var dir = System.getProperty("lotus.shots");
+    if (dir == null) {
+      return;
+    }
+    var theme = app.state().look().theme();
+    try (var text = lotus.render.SkiaText.of(theme.fonts().sans())) {
+      Files.write(
+          Path.of(dir).resolve(name + ".png"),
+          lotus.render.Snapshot.png(
+              app.overlay(),
+              text,
+              new lotus.render.RenderOptions(
+                  theme.background(), theme.foreground(), theme.ring(), 2)));
+    }
+  }
 }

@@ -48,6 +48,7 @@ void initCursorCache() {
                     [NSCursor resizeLeftRightCursor], /* RESIZE_WE */
                     [NSCursor pointingHandCursor],    /* RESIZE_NESW */ // FIXME
                     [NSCursor pointingHandCursor],    /* RESIZE_NWSE */ // FIXME
+                    [NSCursor closedHandCursor],      /* MOVE */
                     nil];
     [kCursorCache retain];
 }

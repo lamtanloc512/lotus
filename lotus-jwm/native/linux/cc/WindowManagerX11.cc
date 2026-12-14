@@ -259,6 +259,7 @@ WindowManagerX11::WindowManagerX11():
         _cursors[static_cast<int>(jwm::MouseCursor::RESIZE_WE     )] = loadCursor({"ew-resize", "size_hor"}   , XC_sb_h_double_arrow  );
         _cursors[static_cast<int>(jwm::MouseCursor::RESIZE_NESW   )] = loadCursor({"nesw-resize", "size_fdiag"}, XC_hand2              );
         _cursors[static_cast<int>(jwm::MouseCursor::RESIZE_NWSE   )] = loadCursor({"nwse-resize", "size_bdiag"}, XC_hand2              );
+        _cursors[static_cast<int>(jwm::MouseCursor::MOVE          )] = loadCursor({"grabbing", "closedhand", "dnd-move", "move"}, XC_fleur);
 
         // the cursor a new window is created with: without one it shows the server's own (unscaled)
         // cursor until the first shape change defines one, the Java side treating ARROW as already set
