@@ -22,3 +22,8 @@ mục chứa chúng. Thư mục bị ignore vẫn là một mục (`--ignored=ma
   các git client khác; status được đọc ngoài luồng UI, và danh sách của trang Git chỉ vẽ phần đang thấy.
 - Review trên các thay đổi của git (ADR 0136) giờ có cả các file trong thư mục chưa được theo dõi.
 - Luật: `GitCliTest.anUntrackedFolderListsEachFileItHoldsAndAnIgnoredOneStaysOneEntry`.
+- Thay đổi của một file chưa được theo dõi là mọi dòng được thêm (`Git.Args.untrackedDiff`, `git diff
+  --no-index` với `/dev/null`, đọc khi `git diff` của working tree hay của HEAD không cho gì với một
+  đường dẫn mà `Git.Args.untracked` liệt kê), nên hộp thoại diff hiện nội dung file mới thay vì "No
+  changes"; hunk cả-file của file mới không có Stage Hunk hay Discard riêng, nút Stage File và Discard
+  File của hộp thoại làm việc đó.

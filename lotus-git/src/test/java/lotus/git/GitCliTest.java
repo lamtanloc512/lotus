@@ -82,7 +82,9 @@ class GitCliTest {
     assertThat(head.apply("")).contains("s\n");
     assertThat(engine.diff(repo, Compare.STAGED, "staged.txt", 3).apply("")).contains("s\n");
     assertThat(engine.diff(repo, Compare.UNSTAGED, "staged.txt", 3)).isEqualTo(Patch.NONE);
-    assertThat(engine.diff(repo, Compare.HEAD, "new.txt", 3)).isEqualTo(Patch.NONE);
+    assertThat(engine.diff(repo, Compare.HEAD, "new.txt", 3).hunks().getFirst().lines())
+        .as("an untracked file against HEAD is every line added")
+        .allMatch(l -> l.kind() == Patch.Kind.ADDED);
 
     var lines = engine.blame(repo, "new.txt", "one\ntwo\n");
     assertThat(lines).hasSize(2).allMatch(Git.Commit::uncommitted);
@@ -126,6 +128,22 @@ class GitCliTest {
         .extracting(Git.Commit::author, Git.Commit::email, Git.Commit::summary)
         .containsExactly("Lotus Test", "lotus@example.com", "edit a.txt");
     assertThat(blame.get(0).time().getEpochSecond()).isEqualTo(Repos.DATE);
+  }
+
+  @Test
+  void anUntrackedFilesChangesAreItsEveryLineAdded(@TempDir Path tmp) throws IOException {
+    var repo = Repos.init(tmp.resolve("repo"));
+    write(repo.resolve("dir/new.st"), "one\ntwo\n");
+
+    var patch = engine.diff(repo, Compare.UNSTAGED, "dir/new.st", 3);
+    assertThat(patch.hunks()).hasSize(1);
+    assertThat(patch.hunks().getFirst().lines())
+        .extracting(Patch.Line::kind, Patch.Line::text)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(Patch.Kind.ADDED, "one"),
+            org.assertj.core.groups.Tuple.tuple(Patch.Kind.ADDED, "two"));
+    assertThat(engine.diff(repo, Compare.HEAD, "dir/new.st", 3).hunks()).hasSize(1);
+    assertThat(engine.diff(repo, Compare.STAGED, "dir/new.st", 3).hunks()).isEmpty();
   }
 
   @Test

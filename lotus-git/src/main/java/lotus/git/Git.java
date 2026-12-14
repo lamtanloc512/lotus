@@ -152,6 +152,41 @@ public final class Git {
       return List.copyOf(args);
     }
 
+    /**
+     * What an untracked file's changes are read with: the file against nothing ({@code --no-index}
+     * with {@code /dev/null}, which git reads as no file on every system), so every line is added.
+     * Git exits with 1 when the two differ, as they do.
+     */
+    public static List<String> untrackedDiff(String path, int context) {
+      if (context < 0) {
+        throw new IllegalArgumentException("context is never negative: " + context);
+      }
+      return List.of(
+          "--no-optional-locks",
+          "diff",
+          "--no-index",
+          "--no-color",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--src-prefix=a/",
+          "--dst-prefix=b/",
+          "-U" + context,
+          "--",
+          "/dev/null",
+          requirePath(path, "path"));
+    }
+
+    /** What tells whether a path is untracked: it is listed when it is, not when it is not. */
+    public static List<String> untracked(String path) {
+      return List.of(
+          "--no-optional-locks",
+          "ls-files",
+          "--others",
+          "--exclude-standard",
+          "--",
+          requirePath(path, "path"));
+    }
+
     /** What {@link Git#blame} reads; the buffer's text goes to git's standard input. */
     public static List<String> blame(String path) {
       return List.of(

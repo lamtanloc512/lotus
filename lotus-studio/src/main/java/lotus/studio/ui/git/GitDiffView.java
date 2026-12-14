@@ -10,6 +10,7 @@ import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Style;
+import lotus.git.Patch;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.SyntaxTheme;
@@ -171,29 +172,33 @@ public final class GitDiffView {
               .fontSize(t.size(Type.XS))
               .lineHeight(1.3f)
               .color(t.info());
+      boolean wholeFile =
+          h.oldStart() == 0 && h.lines().stream().allMatch(l -> l.kind() == Patch.Kind.ADDED);
       Node<Message> button =
-          switch (d.side()) {
-            case STAGED ->
-                k.button(
-                    "Unstage Hunk",
-                    (Message) new GitPageMessage.Hunk(i),
-                    Kit.Variant.SECONDARY,
-                    Kit.Size.XS);
-            case UNSTAGED ->
-                ui.row(
-                        k.button(
-                            "Discard",
-                            (Message) new GitPageMessage.DiscardHunkAsk(i),
-                            Kit.Variant.GHOST,
-                            Kit.Size.XS),
-                        k.button(
-                            "Stage Hunk",
-                            (Message) new GitPageMessage.Hunk(i),
-                            Kit.Variant.SECONDARY,
-                            Kit.Size.XS))
-                    .gap(t.space(1));
-            case HEAD, COMMIT -> ui.row();
-          };
+          wholeFile && d.side() == DiffView.Side.UNSTAGED
+              ? ui.row()
+              : switch (d.side()) {
+                case STAGED ->
+                    k.button(
+                        "Unstage Hunk",
+                        (Message) new GitPageMessage.Hunk(i),
+                        Kit.Variant.SECONDARY,
+                        Kit.Size.XS);
+                case UNSTAGED ->
+                    ui.row(
+                            k.button(
+                                "Discard",
+                                (Message) new GitPageMessage.DiscardHunkAsk(i),
+                                Kit.Variant.GHOST,
+                                Kit.Size.XS),
+                            k.button(
+                                "Stage Hunk",
+                                (Message) new GitPageMessage.Hunk(i),
+                                Kit.Variant.SECONDARY,
+                                Kit.Size.XS))
+                        .gap(t.space(1));
+                case HEAD, COMMIT -> ui.row();
+              };
       rows.add(
           ui.row(title, ui.spacer(), button)
               .align(Align.CENTER)

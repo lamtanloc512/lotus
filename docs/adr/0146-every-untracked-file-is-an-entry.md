@@ -22,3 +22,8 @@ them. An ignored folder stays one entry (`--ignored=matching`), so a `node_modul
   git clients; the status is read off the UI thread, and the Git page's list is windowed.
 - The review over git's changes (ADR 0136) now holds the files of untracked folders too.
 - Laws: `GitCliTest.anUntrackedFolderListsEachFileItHoldsAndAnIgnoredOneStaysOneEntry`.
+- An untracked file's changes are every line added (`Git.Args.untrackedDiff`, `git diff --no-index` against
+  `/dev/null`, read when `git diff` of the working tree or of HEAD shows nothing for a path
+  `Git.Args.untracked` lists), so the diff dialog shows the new file's text, not "No changes"; a
+  new file's whole-file hunk has no Stage Hunk or Discard of its own, the dialog's Stage File and
+  Discard File doing that.

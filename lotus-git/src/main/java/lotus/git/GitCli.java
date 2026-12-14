@@ -338,7 +338,19 @@ public final class GitCli implements GitPort {
       args = List.copyOf(before);
       run = run(root, args, null);
     }
-    return parse(args, run, Patch::parse);
+    var patch = parse(args, run, Patch::parse);
+    if (compare != Git.Compare.STAGED && patch.hunks().isEmpty() && !patch.binary()) {
+      var listed = run(root, Git.Args.untracked(path), null);
+      if (listed.exit() == 0 && !listed.text().isBlank()) {
+        var fresh = Git.Args.untrackedDiff(path, context);
+        var added = run(root, fresh, null);
+        return parse(
+            fresh,
+            added.exit() == 1 ? new Run(0, added.out(), added.error()) : added,
+            Patch::parse);
+      }
+    }
+    return patch;
   }
 
   @Override
