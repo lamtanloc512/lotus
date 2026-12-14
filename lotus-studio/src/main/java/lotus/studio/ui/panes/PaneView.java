@@ -29,6 +29,7 @@ import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.settings.Options;
+import lotus.studio.domain.terminal.TermTab;
 import lotus.studio.ui.KeyLabels;
 import lotus.studio.ui.editor.EditorView;
 import lotus.studio.ui.files.FileSymbols;
@@ -65,7 +66,19 @@ public final class PaneView {
   public static Node<Message> area(Studio s, Kit<Message> k, Node<Message> empty) {
     var e = s.editors();
     if (e.tabs().isEmpty()) {
-      return empty;
+      var drop = e.panes().drop();
+      if (drop.isEmpty()) {
+        return empty;
+      }
+      var leaf = e.panes().focusedLeaf().id();
+      boolean lit = drop.flatMap(Panes.Drop::target).filter(z -> z.leaf() == leaf).isPresent();
+      var zone =
+          k.ui()
+              .column()
+              .grow(1)
+              .background(lit ? k.theme().primary().withAlpha(0.12) : lotus.api.Color.TRANSPARENT)
+              .key(new Panes.Target(leaf, Panes.Zone.CENTER));
+      return k.ui().stack(empty, zone).grow(1);
     }
     var ui = k.ui();
     var p = e.panes();
@@ -267,7 +280,7 @@ public final class PaneView {
       Studio s, Kit<Message> k, Panes.Leaf l, Tab tab, Optional<Panes.Drop> landing) {
     var o = s.inUse().options();
     var file = tab.file();
-    if (landing.isPresent() || tab instanceof Tab.Results) {
+    if (landing.isPresent() || tab instanceof Tab.Results || tab instanceof Tab.Term) {
       return pill(s, k, l, tab, landing, o);
     }
     var tint =
@@ -351,9 +364,16 @@ public final class PaneView {
             ? ReferencesView.problemsLead(s, k)
             : tab instanceof Tab.Results
                 ? k.tabIcon(Icons.SEARCH, shown)
-                : icons ? FileSymbols.file(k, tab.name()) : ui.row();
+                : tab instanceof Tab.Term
+                    ? k.tabIcon(Icons.TERMINAL, shown)
+                    : icons ? FileSymbols.file(k, tab.name()) : ui.row();
     boolean preview = tab instanceof Tab.Results r ? r.preview() : s.editors().previewing(file);
-    var title = problems ? ReferencesView.problemsTitle(s) : tab.name();
+    var title =
+        problems
+            ? ReferencesView.problemsTitle(s)
+            : tab instanceof Tab.Term term
+                ? s.terminals().tab(term.id()).map(TermTab::title).orElse("Terminal")
+                : tab.name();
     Message show = new PanesMessage.ShowIn(l.id(), file);
     var pill =
         closeLeft
@@ -376,7 +396,13 @@ public final class PaneView {
             .onDoublePress(new PanesMessage.In(l.id(), new EditorMessage.Keep(file)))
             .onDrag(Axis.ROW, d -> new PanesMessage.DragTab(l.id(), file, d))
             .onContextMenu(a ->
-                new PanesMessage.In(l.id(), new MenuMessage.Show(new ContextMenu.OnTab(file), a)));
+                new PanesMessage.In(
+                    l.id(),
+                    new MenuMessage.Show(
+                        tab instanceof Tab.Term term
+                            ? new ContextMenu.TerminalTab(term.id())
+                            : new ContextMenu.OnTab(file),
+                        a)));
     if (landing.isPresent()) {
       var files = s.editors().tabs().stream().map(Tab::file).toList();
       boolean after = Panes.after(files, landing.get().file(), file);

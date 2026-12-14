@@ -1,6 +1,7 @@
 package lotus.studio.application.panes;
 
 import jakarta.inject.Singleton;
+import java.util.Optional;
 import java.util.Set;
 import lotus.api.Axis;
 import lotus.api.Next;
@@ -14,6 +15,7 @@ import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.panes.PanesRules;
+import lotus.studio.domain.terminal.Docking;
 
 /**
  * The split panes: splitting, focusing, showing a file in a pane, closing a tab in one pane or a
@@ -87,8 +89,14 @@ public final class PanesHandler implements Handler<PanesMessage> {
       }
       case PanesMessage.In(var leaf, var inner) ->
           Next.of(s.editors(PanesRules.focused(e, p.focus(leaf))), Requests.send(inner));
-      case PanesMessage.DragTab(var leaf, var file, var drag) ->
-          Next.of(s.editors(PanesRules.dragged(e, leaf, file, drag)));
+      case PanesMessage.DragTab(var leaf, var file, var drag) -> {
+        var toPanel = Docking.draggedFromEditor(s, file, drag);
+        if (toPanel.isPresent()) {
+          yield Next.of(toPanel.get());
+        }
+        var calm = s.terminals(s.terminals().drop(Optional.empty()));
+        yield Next.of(calm.editors(PanesRules.dragged(e, leaf, file, drag)));
+      }
     };
   }
 }

@@ -206,6 +206,25 @@ public sealed interface Tab {
     }
   }
 
+  /**
+   * A terminal shown in the editor area: the one of {@code id} in the terminals ({@link
+   * lotus.studio.domain.terminal.Terminals#docked}); {@code file} is its stand-in ({@link
+   * lotus.studio.domain.terminal.TermPaths}).
+   *
+   * @param file its stand-in path
+   * @param id the terminal's id
+   */
+  record Term(Path file, int id) implements Tab {
+    public Term {
+      Objects.requireNonNull(file, "file");
+    }
+
+    /** Terminal {@code id}'s tab. */
+    public static Term of(int id) {
+      return new Term(lotus.studio.domain.terminal.TermPaths.path(id), id);
+    }
+  }
+
   /** The name shown on its tab. */
   default String name() {
     var name = file().getFileName();

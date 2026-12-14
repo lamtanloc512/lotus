@@ -329,6 +329,7 @@ public final class EditorRules {
       case Tab.Picture p -> new Tab.Picture(file, p.image(), p.size(), p.scale());
       case Tab.Other o -> new Tab.Other(file, o.why());
       case Tab.Results r -> r;
+      case Tab.Term term -> term;
     };
   }
 

@@ -19,6 +19,8 @@ import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.menus.ContextMenu;
+import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.terminal.TermStatus;
 import lotus.studio.domain.terminal.TermTab;
 import lotus.studio.domain.terminal.TerminalMessage;
@@ -56,12 +58,33 @@ public final class TerminalView {
     var ui = k.ui();
     var t = k.theme();
     var pills = new ArrayList<Node.Keyed<Message>>();
-    for (var tab : p.tabs()) {
-      pills.add(pill(k, tab, tab.id() == p.active()).key("terminal-" + tab.id()));
+    var drop = p.drop();
+    var order = p.tabs().stream().map(TermTab::id).toList();
+    for (var tab : p.panel()) {
+      var pill = pill(k, tab, tab.id() == p.active());
+      var landing = drop.filter(d -> d.onto().filter(o -> o == tab.id()).isPresent());
+      if (landing.isPresent()) {
+        boolean after =
+            order.indexOf(landing.get().dragged()) < order.indexOf(tab.id())
+                && order.contains(landing.get().dragged())
+                && !p.docked().contains(landing.get().dragged());
+        var marker =
+            (after ? ui.row(ui.spacer(), dropBar(k)) : ui.row(dropBar(k), ui.spacer()))
+                .align(Align.CENTER)
+                .passThrough(true);
+        pills.add(
+            new Node.Box<Message>(Axis.STACK, List.of(pill, marker), Style.empty(), List.of())
+                .key(new Terminals.PillKey(tab.id())));
+      } else {
+        pills.add(pill.key(new Terminals.PillKey(tab.id())));
+      }
+    }
+    if (drop.filter(d -> d.onto().isEmpty()).isPresent()) {
+      pills.add(dropBar(k).key("drop-end"));
     }
     var bar =
         ui.row(
-                ui.row(pills).gap(t.space(1)).align(Align.CENTER),
+                ui.row(pills).gap(t.space(1)).align(Align.CENTER).key(new Terminals.StripKey()),
                 k.iconButton(
                     Icons.PLUS,
                     (Message) new TerminalMessage.NewShell(),
@@ -112,7 +135,15 @@ public final class TerminalView {
             false,
             k.iconButton(Icons.X, (Message) new TerminalMessage.Close(tab.id()), Kit.Size.XS),
             (Message) new TerminalMessage.Pick(tab.id()))
-        .onMiddlePress(new TerminalMessage.Close(tab.id()));
+        .onMiddlePress(new TerminalMessage.Close(tab.id()))
+        .onDrag(Axis.ROW, d -> new TerminalMessage.DragTab(tab.id(), d))
+        .onContextMenu(a -> new MenuMessage.Show(new ContextMenu.TerminalTab(tab.id()), a));
+  }
+
+  /** The bar a dragged tab would land at: two points wide, in the primary colour. */
+  private static Node.Box<Message> dropBar(Kit<Message> k) {
+    var t = k.theme();
+    return k.ui().row().width(2).height(t.space(5)).radius(1).background(t.primary());
   }
 
   /**
@@ -184,6 +215,19 @@ public final class TerminalView {
         .fontSize(size > 0 ? size : p.viewing().codeSize())
         .fontWeight(weight)
         .lineHeight(o.text("terminal.line_height").equals("comfortable") ? 1.618f : LINE_HEIGHT);
+  }
+
+  /**
+   * Terminal {@code tab}'s screen where the editor area shows it: the grid, with copy on the same
+   * keys as in the panel.
+   */
+  public static Node<Message> screen(Studio s, Kit<Message> k, TermTab tab) {
+    return k.ui()
+        .column(grid(s, k, tab))
+        .grow(1)
+        .background(s.look().terminal().background())
+        .onKey("mod-c", new TerminalMessage.Copy(tab.id()))
+        .onKey("ctrl-shift-c", new TerminalMessage.Copy(tab.id()));
   }
 
   /** The tab's screen as a grid in the worn look's terminal colours, taking what the user does. */

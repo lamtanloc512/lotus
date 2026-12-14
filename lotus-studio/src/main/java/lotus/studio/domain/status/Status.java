@@ -97,6 +97,7 @@ public final class Status {
       }
       case Tab.Other o -> {}
       case Tab.Results r -> {}
+      case Tab.Term term -> {}
     }
     return List.copyOf(out);
   }

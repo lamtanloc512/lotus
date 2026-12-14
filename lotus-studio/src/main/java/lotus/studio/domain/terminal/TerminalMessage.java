@@ -128,4 +128,22 @@ public sealed interface TerminalMessage extends Message {
 
   /** The panel's top edge was dragged. */
   record Resize(Drag drag) implements TerminalMessage {}
+
+  /**
+   * Panel tab {@code id} dragged: dropped on another panel tab it takes that tab's place, on the
+   * editor area it moves there (a pane's tab strip or middle, or an edge, which splits the pane);
+   * the keys under the pointer say where, and while it moves the panel and the panes show where it
+   * would land.
+   */
+  record DragTab(int id, Drag drag) implements TerminalMessage {
+    public DragTab {
+      java.util.Objects.requireNonNull(drag, "drag");
+    }
+  }
+
+  /** Show terminal {@code id} in the editor area, in the focused pane, instead of the panel. */
+  record ToEditor(int id) implements TerminalMessage {}
+
+  /** Show terminal {@code id}, shown in the editor area, in the panel again, last and shown. */
+  record ToPanel(int id) implements TerminalMessage {}
 }

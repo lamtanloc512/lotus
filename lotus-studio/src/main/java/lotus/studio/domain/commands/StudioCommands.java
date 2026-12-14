@@ -601,6 +601,23 @@ public final class StudioCommands {
                             ? s.terminals().shown().map(t -> new TerminalMessage.Clear(t.id()))
                             : Optional.empty()),
                 Command.when(
+                    "terminal.move-to-editor",
+                    "Move Terminal to Editor Area",
+                    "Terminal",
+                    s ->
+                        s.terminals().open()
+                            ? s.terminals().shown().map(t -> new TerminalMessage.ToEditor(t.id()))
+                            : Optional.empty()),
+                Command.when(
+                    "terminal.move-to-panel",
+                    "Move Terminal to Panel",
+                    "Terminal",
+                    s ->
+                        s.editors()
+                            .current()
+                            .filter(t -> t instanceof Tab.Term)
+                            .map(t -> new TerminalMessage.ToPanel(((Tab.Term) t).id()))),
+                Command.when(
                     "code.next-problem",
                     "Go to Next Problem",
                     "Code",

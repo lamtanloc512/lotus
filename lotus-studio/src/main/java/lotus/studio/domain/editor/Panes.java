@@ -524,7 +524,7 @@ public record Panes(Pane root, int focused, Optional<Drop> drop) {
   public Synced sync(List<Path> open, Optional<Path> shown) {
     if (open.isEmpty()) {
       var lone = focusedLeaf().id();
-      var empty = with(new Leaf(lone, List.of(), Optional.empty()), lone);
+      var empty = with(new Leaf(lone, List.of(), Optional.empty()), lone, drop);
       return new Synced(empty.equals(this) ? this : empty, Optional.empty());
     }
     var openSet = new HashSet<>(open);

@@ -32,6 +32,7 @@ import lotus.studio.ui.merges.MergeMarks;
 import lotus.studio.ui.picture.PictureView;
 import lotus.studio.ui.runnables.RunButtons;
 import lotus.studio.ui.search.FindBarView;
+import lotus.studio.ui.terminal.TerminalView;
 
 /**
  * The editor of a pane (the panes are laid out by {@code PaneView}): its tab strip over the file it
@@ -176,6 +177,14 @@ public final class EditorView {
       case Tab.Other o ->
           ui.column(ui.spacer(), k.muted(o.why()), ui.spacer()).align(Align.CENTER).grow(1);
       case Tab.Results r -> ReferencesView.view(s, r, k);
+      case Tab.Term term ->
+          s.terminals()
+              .tab(term.id())
+              .<Node<Message>>map(running -> TerminalView.screen(s, k, running))
+              .orElseGet(() ->
+                  ui.column(ui.spacer(), k.muted("The terminal has ended."), ui.spacer())
+                      .align(Align.CENTER)
+                      .grow(1));
     };
   }
 

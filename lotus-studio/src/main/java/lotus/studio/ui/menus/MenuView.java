@@ -33,6 +33,7 @@ import lotus.studio.domain.settings.Setting;
 import lotus.studio.domain.settings.SettingsCatalog;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.setup.SetupMessage;
+import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.ui.agent.AgentView;
 import lotus.studio.ui.agent.SessionHeaderView;
 import lotus.studio.ui.agent.SidebarMenus;
@@ -85,6 +86,7 @@ public final class MenuView {
       case ContextMenu.ComposerModel m -> AiSection.modelChoices(s, m);
       case ContextMenu.ComposerEffort e -> efforts(s);
       case ContextMenu.IndentPick(var file) -> indents(s, file);
+      case ContextMenu.TerminalTab(var id) -> terminal(s, id);
       case ContextMenu.Readiness r -> ReadinessBar.entries(s);
     };
   }
@@ -312,6 +314,20 @@ public final class MenuView {
           item(i.label(), new EditorMessage.SetIndent(file, now.map(n -> n.unit(i)).orElse(i)))
               .checked(on));
     }
+    return out;
+  }
+
+  /** A terminal tab's menu: move it to the other place, or close it. */
+  static List<MenuEntry<Message>> terminal(Studio s, int id) {
+    var out = new ArrayList<MenuEntry<Message>>();
+    boolean docked = s.terminals().docked().contains(id);
+    out.add(
+        docked
+            ? item("Move to Terminal Panel", new TerminalMessage.ToPanel(id))
+                .icon(Icons.PANEL_BOTTOM)
+            : item("Move to Editor Area", new TerminalMessage.ToEditor(id)).icon(Icons.COLUMNS_2));
+    out.add(MenuEntry.separator());
+    out.add(item("Close Terminal", new TerminalMessage.Close(id)).icon(Icons.X));
     return out;
   }
 

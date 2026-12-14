@@ -83,7 +83,7 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                       "terminal-panel",
                       Scene.TERMINAL,
                       around(keyed(k -> k.startsWith("terminal-")), r -> r.height() >= 200),
-                      around(keyed(k -> k.startsWith("terminal-")), r -> r.height() >= 200)),
+                      around(keyed(k -> k.startsWith("PillKey[id=")), r -> r.height() >= 200)),
                   new Region(
                       "git-page",
                       Scene.GIT,

@@ -133,6 +133,9 @@ public record ContextMenu(Anchor at, Target target) {
     }
   }
 
+  /** Terminal {@code id}'s tab, in the panel or the editor area. */
+  public record TerminalTab(int id) implements Target {}
+
   /** The efforts the composer's effort chip offers, those the provider takes. */
   public record ComposerEffort() implements Target {}
 

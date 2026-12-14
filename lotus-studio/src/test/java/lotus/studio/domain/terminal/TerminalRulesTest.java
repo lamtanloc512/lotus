@@ -46,6 +46,12 @@ class TerminalRulesTest {
 
   record DragBy(float dy, boolean end) implements Op {}
 
+  record Dock(int index) implements Op {}
+
+  record Undock(int index, int onto) implements Op {}
+
+  record Move(int index, int onto) implements Op {}
+
   @Provide
   Arbitrary<List<Op>> ops() {
     Arbitrary<Op> one =
@@ -60,7 +66,14 @@ class TerminalRulesTest {
                 .as(End::new),
             Combinators.combine(
                     Arbitraries.floats().between(-2000, 2000), Arbitraries.of(true, false))
-                .as(DragBy::new));
+                .as(DragBy::new),
+            Arbitraries.integers().between(0, 6).map(Dock::new),
+            Combinators.combine(
+                    Arbitraries.integers().between(0, 6), Arbitraries.integers().between(-1, 6))
+                .as(Undock::new),
+            Combinators.combine(
+                    Arbitraries.integers().between(0, 6), Arbitraries.integers().between(-1, 6))
+                .as(Move::new));
     return one.list().ofMaxSize(40);
   }
 
@@ -96,6 +109,16 @@ class TerminalRulesTest {
                     true);
         yield TerminalRules.ended(s.with(as), as, ok ? new Exit.Exited(0) : new Exit.Exited(1));
       }
+      case Dock(var i) ->
+          s.tabs().isEmpty() ? s : TerminalRules.docked(s, s.tabs().get(i % s.tabs().size()).id());
+      case Undock(var i, var onto) ->
+          s.tabs().isEmpty()
+              ? s
+              : TerminalRules.undocked(s, s.tabs().get(i % s.tabs().size()).id(), onto(s, onto));
+      case Move(var i, var onto) ->
+          s.tabs().isEmpty()
+              ? s
+              : TerminalRules.moved(s, s.tabs().get(i % s.tabs().size()).id(), onto(s, onto));
       case DragBy(var dy, var end) ->
           TerminalRules.dragged(
               s,
@@ -119,14 +142,58 @@ class TerminalRulesTest {
         assertThat(ids.add(t.id())).as("ids are distinct").isTrue();
         assertThat(t.id()).isLessThan(s.nextId());
       }
-      if (s.tabs().isEmpty()) {
-        assertThat(s.open()).isFalse();
-        assertThat(s.active()).isEqualTo(-1);
+      if (s.panel().isEmpty()) {
+        assertThat(s.open()).as("a panel with no tab of its own is closed").isFalse();
       } else {
         assertThat(s.tab(s.active())).as("the shown tab is a tab").isPresent();
+        assertThat(s.docked()).as("the panel shows one of its own").doesNotContain(s.active());
+      }
+      if (s.tabs().isEmpty()) {
+        assertThat(s.active()).isEqualTo(-1);
+      }
+      for (var id : s.docked()) {
+        assertThat(s.tab(id)).as("only a tab is docked").isPresent();
       }
       assertThat(s.height()).isBetween(Terminals.MIN, Terminals.MAX);
     }
+  }
+
+  private static Optional<Integer> onto(Terminals s, int at) {
+    return at < 0 ? Optional.empty() : Optional.of(s.tabs().get(at % s.tabs().size()).id());
+  }
+
+  @Property
+  void movingATabKeepsTheTabs(@ForAll("ops") List<Op> ops, @ForAll int at, @ForAll int onto) {
+    var s = Terminals.NONE;
+    for (var op : ops) {
+      s = apply(s, op);
+    }
+    if (s.tabs().isEmpty()) {
+      return;
+    }
+    var id = s.tabs().get(Math.floorMod(at, s.tabs().size())).id();
+    var moved = TerminalRules.moved(s, id, onto(s, Math.floorMod(onto, s.tabs().size() + 1) - 1));
+    assertThat(moved.tabs()).containsExactlyInAnyOrderElementsOf(s.tabs());
+  }
+
+  @Property
+  void dockingThenUndockingShowsTheTabInThePanelAgain(@ForAll("ops") List<Op> ops, @ForAll int at) {
+    var s = TerminalRules.started(Terminals.NONE, "t", Optional.empty(), Optional.empty());
+    for (var op : ops) {
+      s = apply(s, op);
+    }
+    if (s.tabs().isEmpty()) {
+      return;
+    }
+    var id = s.tabs().get(Math.floorMod(at, s.tabs().size())).id();
+    var docked = TerminalRules.docked(s, id);
+    assertThat(docked.docked()).contains(id);
+    assertThat(docked.panel()).extracting(TermTab::id).doesNotContain(id);
+    var back = TerminalRules.undocked(docked, id, Optional.empty());
+    assertThat(back.docked()).doesNotContain(id);
+    assertThat(back.active()).isEqualTo(id);
+    assertThat(back.open()).isTrue();
+    assertThat(back.tabs()).containsExactlyInAnyOrderElementsOf(s.tabs());
   }
 
   @Property

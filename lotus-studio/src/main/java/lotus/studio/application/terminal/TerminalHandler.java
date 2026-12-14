@@ -23,8 +23,10 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.runtime.Readiness;
+import lotus.studio.domain.terminal.Docking;
 import lotus.studio.domain.terminal.Shells;
 import lotus.studio.domain.terminal.TermMouse;
+import lotus.studio.domain.terminal.TermPaths;
 import lotus.studio.domain.terminal.TermSize;
 import lotus.studio.domain.terminal.TermTab;
 import lotus.studio.domain.terminal.TerminalMessage;
@@ -63,7 +65,7 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
       case TerminalMessage.Toggle() ->
           p.open()
               ? Next.of(s.terminals(p.open(false)))
-              : p.tabs().isEmpty()
+              : p.panel().isEmpty()
                   ? start(s, "Terminal", Optional.empty())
                   : Next.of(s.terminals(TerminalRules.picked(p, p.active())));
       case TerminalMessage.NewShell() -> start(s, "Terminal", Optional.empty());
@@ -86,6 +88,9 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
       case TerminalMessage.Run(var title, var line, var folder) ->
           start(s, title, Optional.of(line), folder);
       case TerminalMessage.Pick(var id) -> Next.of(s.terminals(TerminalRules.picked(p, id)));
+      case TerminalMessage.DragTab(var id, var drag) -> Next.of(Docking.dragged(s, id, drag));
+      case TerminalMessage.ToEditor(var id) -> Next.of(Docking.toEditor(s, id));
+      case TerminalMessage.ToPanel(var id) -> Next.of(Docking.toPanel(s, id, Optional.empty()));
       case TerminalMessage.Close(var id) ->
           p.tab(id)
               .map(t ->
@@ -122,7 +127,11 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
       case TerminalMessage.Shown(var id, var term, var replies) ->
           p.tab(id)
               .map(t -> {
-                boolean seen = p.open() && p.active() == id;
+                boolean seen =
+                    p.docked().contains(id)
+                        ? s.editors().panes().leaves().stream()
+                            .anyMatch(l -> l.shown().equals(Optional.of(TermPaths.path(id))))
+                        : p.open() && p.active() == id;
                 var shown = s.terminals(p.with(TerminalRules.shown(t, term, seen)));
                 var next =
                     replies.isEmpty()

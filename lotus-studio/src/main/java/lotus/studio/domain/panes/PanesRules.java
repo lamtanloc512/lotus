@@ -23,7 +23,11 @@ public final class PanesRules {
 
   private PanesRules() {}
 
-  /** {@code e} with its panes in line with its tabs, and its shown file the focused pane's. */
+  /**
+   * {@code e} with its panes in line with its tabs, and its shown file the focused pane's; a tab's
+   * drop mark goes with its tab, while one dragged in from outside the panes ({@code from} -1, a
+   * terminal from the panel) stays until its drag ends.
+   */
   public static Editors settle(Editors e) {
     var open = new ArrayList<Path>(e.tabs().size());
     for (var t : e.tabs()) {
@@ -32,7 +36,7 @@ public final class PanesRules {
     var synced = e.panes().sync(open, e.shown());
     var panes = synced.panes();
     var drop = panes.drop();
-    if (drop.isPresent() && !open.contains(drop.get().file())) {
+    if (drop.isPresent() && drop.get().from() >= 0 && !open.contains(drop.get().file())) {
       panes = panes.dropping(Optional.empty());
     }
     return e.panes(panes).shown(synced.shown());

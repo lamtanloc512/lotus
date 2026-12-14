@@ -45,7 +45,8 @@ public final class TerminalRules {
     var blank =
         Terminal.of(Screen.blank(TermSize.FIRST.columns(), TermSize.FIRST.rows(), SCROLLBACK));
     tabs.add(TermTab.started(s.nextId(), title, folder, line, blank));
-    return new Terminals(true, tabs, s.nextId(), s.nextId() + 1, s.height(), s.grab());
+    return new Terminals(
+        true, tabs, s.nextId(), s.nextId() + 1, s.height(), s.grab(), s.docked(), s.drop());
   }
 
   /**
@@ -65,32 +66,108 @@ public final class TerminalRules {
   }
 
   /**
-   * The panel without tab {@code id}: the tab after it shown in its place (the one before when it
-   * was last), and closed when none is left.
+   * The terminals without tab {@code id}: the panel tab after it shown in its place (the one before
+   * when it was last), and the panel closed when none is left.
    */
   public static Terminals without(Terminals s, int id) {
-    var tabs = new ArrayList<TermTab>();
-    int index = -1;
-    for (int i = 0; i < s.tabs().size(); i++) {
-      if (s.tabs().get(i).id() == id) {
-        index = i;
-      } else {
-        tabs.add(s.tabs().get(i));
-      }
-    }
-    if (index < 0) {
+    if (s.tab(id).isEmpty()) {
       return s;
     }
-    int active = s.active();
-    if (active == id) {
-      active = tabs.isEmpty() ? -1 : tabs.get(Math.min(index, tabs.size() - 1)).id();
-    }
-    return new Terminals(
-        s.open() && !tabs.isEmpty(), tabs, active, s.nextId(), s.height(), s.grab());
+    var tabs = s.tabs().stream().filter(t -> t.id() != id).toList();
+    var docked = new java.util.HashSet<>(s.docked());
+    docked.remove(id);
+    var left =
+        new Terminals(
+            s.open(), tabs, s.active(), s.nextId(), s.height(), s.grab(), docked, s.drop());
+    return s.active() == id ? shownBeside(s, left, id) : closedIfEmpty(left);
   }
 
-  /** The panel showing tab {@code id}, open, the tab marked seen; as it is without that tab. */
+  /**
+   * {@code after}, which no longer shows {@code id} in its panel, showing the panel tab that stood
+   * after {@code id} in {@code before} (the one before it when it was last), closed with none.
+   */
+  private static Terminals shownBeside(Terminals before, Terminals after, int id) {
+    var was = before.panel();
+    int index = 0;
+    for (int i = 0; i < was.size(); i++) {
+      if (was.get(i).id() == id) {
+        index = i;
+      }
+    }
+    var now = after.panel();
+    int active = now.isEmpty() ? -1 : now.get(Math.min(index, now.size() - 1)).id();
+    return closedIfEmpty(after.active(active));
+  }
+
+  private static Terminals closedIfEmpty(Terminals s) {
+    return s.panel().isEmpty() && s.open() ? s.open(false) : s;
+  }
+
+  /**
+   * The terminals with tab {@code id} moved onto panel tab {@code onto}'s place (after it when it
+   * came from before it, else before it), or after the last tab when {@code onto} is empty. Law:
+   * the same tabs, in another order.
+   */
+  public static Terminals moved(Terminals s, int id, Optional<Integer> onto) {
+    var tab = s.tab(id);
+    if (tab.isEmpty() || onto.filter(o -> o == id || s.tab(o).isEmpty()).isPresent()) {
+      return s;
+    }
+    var ids = new ArrayList<Integer>();
+    for (var t : s.tabs()) {
+      ids.add(t.id());
+    }
+    int from = ids.indexOf(id);
+    var rest = new ArrayList<>(ids);
+    rest.remove(Integer.valueOf(id));
+    int at = onto.map(o -> rest.indexOf(o) + (ids.indexOf(o) > from ? 1 : 0)).orElse(rest.size());
+    rest.add(at, id);
+    if (rest.equals(ids)) {
+      return s;
+    }
+    var order = new ArrayList<TermTab>();
+    for (var i : rest) {
+      order.add(s.tab(i).orElseThrow());
+    }
+    return s.tabs(order);
+  }
+
+  /**
+   * The terminals with tab {@code id} shown in the editor area instead of the panel: the panel
+   * shows the tab beside it, and closes when none is left.
+   */
+  public static Terminals docked(Terminals s, int id) {
+    if (s.tab(id).isEmpty() || s.docked().contains(id)) {
+      return s;
+    }
+    var docked = new java.util.HashSet<>(s.docked());
+    docked.add(id);
+    var after = s.docked(docked);
+    return s.active() == id ? shownBeside(s, after, id) : closedIfEmpty(after);
+  }
+
+  /**
+   * The terminals with docked tab {@code id} back in the panel, on {@code onto}'s place or last,
+   * shown, the panel open.
+   */
+  public static Terminals undocked(Terminals s, int id, Optional<Integer> onto) {
+    if (s.tab(id).isEmpty()) {
+      return s;
+    }
+    var docked = new java.util.HashSet<>(s.docked());
+    docked.remove(id);
+    var back = moved(s.docked(docked), id, onto);
+    return picked(back, id);
+  }
+
+  /**
+   * The panel showing tab {@code id}, open, the tab marked seen; as it is without that tab, or when
+   * the tab is shown in the editor area instead.
+   */
   public static Terminals picked(Terminals s, int id) {
+    if (s.docked().contains(id)) {
+      return s;
+    }
     return s.tab(id).map(t -> s.with(t.unseen(false)).active(id).open(true)).orElse(s);
   }
 
