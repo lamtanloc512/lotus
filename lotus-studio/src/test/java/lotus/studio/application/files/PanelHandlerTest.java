@@ -292,6 +292,21 @@ class PanelHandlerTest {
   }
 
   @Example
+  void aPackageInTheJdksSourcesIsRevealedUnderExternalLibraries() {
+    var jdk = new Jdk(Path.of("/jdk-src").toAbsolutePath(), "JDK 25");
+    var asking = send(opened(), new PanelMessage.JavaReady()).state();
+    var s = send(asking, new PanelMessage.JdkFound(Result.ok(Optional.of(jdk)))).state();
+    var util = jdk.zip().resolve("java.base/java/util");
+    var revealed = send(s, new PanelMessage.RevealInPanel(util)).state().folder();
+    assertThat(revealed.facts().shelves()).contains(new Shelf.Heading(ROOT).id());
+    assertThat(revealed.open())
+        .contains(jdk.zip(), jdk.zip().resolve("java.base"), jdk.zip().resolve("java.base/java"));
+    assertThat(revealed.selected()).contains(util);
+    var outside = send(s, new PanelMessage.RevealInPanel(Path.of("/elsewhere/x").toAbsolutePath()));
+    assertThat(outside.state().folder()).isEqualTo(s.folder());
+  }
+
+  @Example
   void aFolderHoldingABuildFileReadsTheLibrariesAgain() {
     var s = opened();
     var module = SRC.resolve("app");

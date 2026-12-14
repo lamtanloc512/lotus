@@ -25,9 +25,11 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.lsp.CodeRules;
 import lotus.studio.domain.lsp.Goal;
 import lotus.studio.domain.lsp.ImportPaths;
+import lotus.studio.domain.lsp.JavaPackages;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.lsp.LspRules;
@@ -66,6 +68,7 @@ public final class LspHandler implements Handler<LspMessage> {
   public Set<Class<? extends Request<?>>> asks() {
     return Set.of(
         SyncDocs.class,
+        FindPackage.class,
         RestartServers.class,
         RecheckServers.class,
         Complete.class,
@@ -225,19 +228,30 @@ public final class LspHandler implements Handler<LspMessage> {
           FindRules.doc(s)
               .filter(d -> index >= 0)
               .map(d ->
-                  importAt(c, d, index)
-                      .map(r -> {
-                        var file = d.file();
-                        var pos = Lsp.pos(d.text(), index);
-                        var path = d.text().slice(r.start(), r.end()).toString();
-                        return Next.<Studio, Message>of(
-                            s.notice("Looking for the definition\u2026"),
-                            Requests.ask(
-                                new FollowImport(file, pos, path),
-                                f -> new LspMessage.ImportFollowed(file, pos, path, f)));
-                      })
-                      .orElseGet(() -> find(s, d, Goal.DEFINITION, index)))
+                  JavaPackages.clicked(d.file().getFileName().toString(), d.text(), index)
+                      .map(name -> revealPackage(s, name))
+                      .orElseGet(() ->
+                          importAt(c, d, index)
+                              .map(r -> {
+                                var file = d.file();
+                                var pos = Lsp.pos(d.text(), index);
+                                var path = d.text().slice(r.start(), r.end()).toString();
+                                return Next.<Studio, Message>of(
+                                    s.notice("Looking for the definition\u2026"),
+                                    Requests.ask(
+                                        new FollowImport(file, pos, path),
+                                        f -> new LspMessage.ImportFollowed(file, pos, path, f)));
+                              })
+                              .orElseGet(() -> find(s, d, Goal.DEFINITION, index))))
               .orElse(Next.of(s));
+      case LspMessage.PackageFound(var name, var folder) ->
+          folder.fold(
+              f ->
+                  f.map(p ->
+                          Next.<Studio, Message>of(
+                              s, Requests.send(new PanelMessage.RevealInPanel(p))))
+                      .orElseGet(() -> noPackage(s, name)),
+              e -> Notify.show(s, Kit.Tone.ERROR, "Could not look for " + name, e));
       case LspMessage.ImportFollowed(var file, var at, var path, var found) ->
           found.fold(
               f -> {
@@ -970,5 +984,41 @@ public final class LspHandler implements Handler<LspMessage> {
     int hash = path.indexOf('#');
     var file = Path.of(hash < 0 ? path : path.substring(0, hash));
     return file.isAbsolute() ? Next.of(s, Requests.send(new EditorMessage.Open(file))) : Next.of(s);
+  }
+
+  /**
+   * The folder of package {@code name} revealed in the panel: the project's own (ADR 0100), else
+   * the JDK's sources' once the Java server named them, looked for off the UI thread.
+   */
+  private static Next<Studio, Message> revealPackage(Studio s, String name) {
+    var index =
+        s.quickOpen()
+            .index()
+            .map(i -> i.files().stream().map(f -> f.path()).toList())
+            .orElse(java.util.List.of());
+    var mine = JavaPackages.projectFolder(index, name);
+    if (mine.isPresent()) {
+      return Next.of(s, Requests.send(new PanelMessage.RevealInPanel(mine.get())));
+    }
+    var jdk = s.folder().facts().jdk().found();
+    if (jdk.isEmpty()) {
+      return Notify.show(
+          s,
+          Kit.Tone.INFO,
+          "No folder for " + name,
+          "The JDK's sources show under External Libraries once the Java server is ready.");
+    }
+    return Next.of(
+        s,
+        Requests.ask(
+            new FindPackage(jdk.get().zip(), name), r -> new LspMessage.PackageFound(name, r)));
+  }
+
+  private static Next<Studio, Message> noPackage(Studio s, String name) {
+    return Notify.show(
+        s,
+        Kit.Tone.INFO,
+        "No folder for " + name,
+        "Neither the project nor the JDK's sources hold the package " + name + ".");
   }
 }
