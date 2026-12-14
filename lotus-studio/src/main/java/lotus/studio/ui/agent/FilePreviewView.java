@@ -11,6 +11,7 @@ import lotus.api.GutterMark;
 import lotus.api.Insets;
 import lotus.api.LineTint;
 import lotus.api.Node;
+import lotus.api.Paints;
 import lotus.api.Rope;
 import lotus.api.Style;
 import lotus.git.Gutter;
@@ -21,6 +22,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.FilePreview;
 import lotus.studio.domain.agent.FilePreviewMessage;
+import lotus.studio.domain.agent.PreviewDiff;
 import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.markdown.Memo;
@@ -32,8 +34,9 @@ import lotus.studio.ui.files.FileSymbols;
  * The files open beside the chat in the Agent view's right-hand panel (ADR 0140): a tab for each
  * after the panel's Overview and Timeline, and the shown file's viewer in the panel's body, its
  * path, a File and Diff switch when the session changed it, then its text read-only in the code's
- * font and syntax colours with the changed lines in the gutter, its diff, its picture or why there
- * is none. Pure view.
+ * font and syntax colours with the changed lines in the gutter, its diff with each line's old and
+ * new numbers ({@link PreviewDiff}), its picture, that the session deleted it, or why there is
+ * none. Pure view.
  */
 public final class FilePreviewView {
 
@@ -49,6 +52,9 @@ public final class FilePreviewView {
    * draws none of it again.
    */
   private static final Memo<PanelKey, Node.Box<Message>> PANELS = new Memo<>(4, 40, key -> 1);
+
+  /** Each change's diff as shown, kept by the change's identity, so a look's change keeps it. */
+  private static final Memo<Ids.Same, PreviewDiff> DIFFS = new Memo<>(16, 160, key -> 1);
 
   /** How many times a panel was built rather than taken from its memo: for tests. */
   public static volatile int built;
@@ -170,69 +176,56 @@ public final class FilePreviewView {
   private static Node<Message> diffBody(Studio s, String path, FileChange change, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
-    var n = change.counts();
+    var diff = DIFFS.get(new Ids.Same(change), x -> PreviewDiff.of(change));
     var totals =
         ui.row(
-                k.text("+" + n[0], Type.XS).color(t.success()),
-                k.text("−" + n[1], Type.XS).color(t.destructive()))
+                k.text("+" + diff.added(), Type.XS).color(t.success()),
+                k.text("−" + diff.removed(), Type.XS).color(t.destructive()))
             .gap(t.space(1.5f))
             .align(Align.CENTER)
             .padding(Insets.symmetric(t.space(1.5f), t.space(3)));
-    return ui.column(totals.key("totals"), hunks(s, path, change, k).key("diff")).grow(1);
+    return ui.column(totals.key("totals"), hunks(s, path, change, diff, k).key("diff")).grow(1);
   }
 
   /**
-   * Each hunk's {@code @@} line, then its lines after their sign, in a read-only editor in the
-   * code's font and syntax colours, added and removed lines on their tints: the editor draws only
-   * the lines in view, however long the change.
+   * Each hunk's {@code @@} line, then its lines after their old and new numbers and their sign, in
+   * a read-only editor in the code's font and syntax colours, the numbers faded, added and removed
+   * lines on their tints: the editor draws only the lines in view, however long the change.
    */
-  private static Node<Message> hunks(Studio s, String path, FileChange change, Kit<Message> k) {
+  private static Node<Message> hunks(
+      Studio s, String path, FileChange change, PreviewDiff diff, Kit<Message> k) {
     var t = k.theme();
-    var text = new StringBuilder();
-    var tints = new ArrayList<LineTint>();
-    int line = 0;
-    for (var hunk : change.hunks()) {
-      text.append("@@ −")
-          .append(hunk.oldStart())
-          .append(" +")
-          .append(hunk.newStart())
-          .append(" @@\n");
-      tints.add(new LineTint(line, line + 1, t.info().withAlpha(0.10)));
-      line++;
-      for (var l : hunk.lines()) {
-        text.append(
-                switch (l.kind()) {
-                  case ADDED -> "+ ";
-                  case REMOVED -> "− ";
-                  case SAME -> "  ";
-                })
-            .append(l.text())
-            .append('\n');
-        var tint =
-            switch (l.kind()) {
-              case ADDED -> t.success().withAlpha(0.13);
-              case REMOVED -> t.destructive().withAlpha(0.13);
-              case SAME -> null;
-            };
-        if (tint != null) {
-          var last = tints.isEmpty() ? null : tints.getLast();
-          if (last != null && last.to() == line && last.color().equals(tint)) {
-            tints.set(tints.size() - 1, new LineTint(last.from(), line + 1, tint));
-          } else {
-            tints.add(new LineTint(line, line + 1, tint));
-          }
-        }
-        line++;
+    var text = diff.text();
+    var tints = new ArrayList<LineTint>(diff.runs().size());
+    var numbers = new ArrayList<Paints.Paint>(text.lineCount());
+    var faded = Style.empty().color(t.mutedForeground());
+    int width = 2 * diff.digits() + 1;
+    for (var run : diff.runs()) {
+      var tint =
+          switch (run.kind()) {
+            case HEAD -> t.info().withAlpha(0.10);
+            case ADDED -> t.success().withAlpha(0.13);
+            case REMOVED -> t.destructive().withAlpha(0.13);
+            case SAME -> null;
+          };
+      if (tint != null) {
+        tints.add(new LineTint(run.from(), run.to(), tint));
       }
-    }
-    if (!text.isEmpty()) {
-      text.setLength(text.length() - 1);
+      if (run.kind() != PreviewDiff.Kind.HEAD) {
+        for (int line = run.from(); line < run.to(); line++) {
+          int at = text.lineStart(line);
+          numbers.add(new Paints.Paint(at, at + width, faded));
+        }
+      }
     }
     var name =
         change.path().contains("/")
             ? change.path().substring(change.path().lastIndexOf('/') + 1)
             : change.path();
-    return code(s, path, name, Rope.of(text), k).lineNumbers(false).lineTints(tints);
+    return code(s, path, name, text, k)
+        .lineNumbers(false)
+        .lineTints(tints)
+        .paints(Paints.of(numbers));
   }
 
   private static Node<Message> fileBody(Studio s, FilePreview.Tab tab, Kit<Message> k) {
@@ -243,6 +236,12 @@ public final class FilePreviewView {
           ui.row(ui.spacer(), k.spinner(16, t.mutedForeground()), ui.spacer())
               .padding(Insets.all(t.space(6)));
       case FilePreview.Failed(var why) -> note(k, "This file could not be read", why);
+      case FilePreview.Missing m ->
+          FilePreview.change(s.agent().session(), s.folder().root(), tab.path())
+                  .filter(FileChange::deleted)
+                  .isPresent()
+              ? note(k, "Deleted by the session", "What it held is in the Diff.")
+              : note(k, "This file is no longer on disk", tab.path());
       case FilePreview.Read(var contents, var marks) ->
           switch (contents) {
             case Contents.Text text -> editor(s, tab, text, marks, k);

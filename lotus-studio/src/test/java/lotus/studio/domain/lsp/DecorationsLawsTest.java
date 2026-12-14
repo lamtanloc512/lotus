@@ -23,7 +23,9 @@ import net.jqwik.api.Provide;
  * overlapping and each on one line; every hint and mark an edit keeps stands before the same
  * character (hints) or over the same characters (marks) as before; a text that did not change keeps
  * them all and their freshness; with both switches off nothing is asked; a document no longer open
- * is dropped.
+ * is dropped; the lines asked around an editor's top cover what it shows, inside the text, and the
+ * span asked of them is within the text; a stale entry keeps its answers, asks nothing, and making
+ * it stale again changes nothing.
  */
 class DecorationsLawsTest {
 
@@ -129,6 +131,37 @@ class DecorationsLawsTest {
 
   private static String at(String text, int i) {
     return i < text.length() ? String.valueOf(text.charAt(i)) : "end";
+  }
+
+  @Property(tries = 400)
+  void theWindowCoversWhatTheEditorShowsInsideTheText(
+      @ForAll("cases") Case c, @ForAll @net.jqwik.api.constraints.IntRange(max = 5000) int top) {
+    var text = Rope.of(c.text().repeat(1 + top % 300));
+    var lines = Decorations.window(top, text);
+    assertThat(lines.to()).isLessThanOrEqualTo(text.lineCount());
+    assertThat(lines.to() - lines.from())
+        .isLessThanOrEqualTo(Decorations.SCREEN + 2 * Decorations.MARGIN);
+    var e = Decorations.placed(text, new Decorations.Answer(List.of(), List.of()), lines);
+    assertThat(e.covers(top)).isTrue();
+    var span = Decorations.span(lines, text);
+    var end = Lsp.posInLines(text, text.length());
+    assertThat(span.start().line()).isLessThanOrEqualTo(span.end().line());
+    assertThat(span.end().line()).isLessThanOrEqualTo(end.line());
+  }
+
+  @Property(tries = 200)
+  void aStaleEntryKeepsItsAnswersAndAsksNothing(@ForAll("cases") Case c) {
+    var text = Rope.of(c.text());
+    var e =
+        Decorations.placed(text, new Decorations.Answer(c.hints(), c.tokens()))
+            .asking(java.util.Optional.of(text));
+    var docs = Decorations.NONE.with(Path.of("/a"), e, Set.of(Path.of("/a"))).stale();
+    var stale = docs.of(Path.of("/a")).orElseThrow();
+    assertThat(stale.fresh()).isFalse();
+    assertThat(stale.asking()).isEmpty();
+    assertThat(stale.hints()).isEqualTo(e.hints());
+    assertThat(stale.marks()).isEqualTo(e.marks());
+    assertThat(docs.stale()).isSameAs(docs);
   }
 
   @Provide

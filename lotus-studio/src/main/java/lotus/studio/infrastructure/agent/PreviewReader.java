@@ -2,6 +2,7 @@ package lotus.studio.infrastructure.agent;
 
 import jakarta.inject.Singleton;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Optional;
 import lotus.git.Gutter;
@@ -14,8 +15,8 @@ import lotus.studio.infrastructure.editor.TextFiles;
 
 /**
  * Reads a file for the panel beside the chat as the editor reads it ({@link TextFiles#read}), and
- * diffs its text against what the session started from, off the UI thread. Performs {@link
- * ReadPreview}.
+ * diffs its text against what the session started from, off the UI thread; a file not on disk is
+ * {@link FilePreview.Missing}. Performs {@link ReadPreview}.
  *
  * <p>Engine (OOP shell): reads the disk; holds nothing.
  */
@@ -28,7 +29,10 @@ public final class PreviewReader implements Performer<ReadPreview> {
   }
 
   @Override
-  public FilePreview.Read perform(ReadPreview request) throws IOException {
+  public FilePreview.Body perform(ReadPreview request) throws IOException {
+    if (Files.notExists(request.file())) {
+      return new FilePreview.Missing();
+    }
     var contents = TextFiles.read(request.file(), Optional.empty());
     var marks =
         contents instanceof Contents.Text text && request.before().isPresent()

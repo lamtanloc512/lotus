@@ -21,11 +21,15 @@ import lotus.studio.domain.settings.Options;
  * colours in the syntax theme's colour for their TextMate scope ({@link #scope}). Value type.
  *
  * <p>They follow the editor as the folding ranges do: once the shown text rests ({@link #REST}) and
- * the answers are not for it, the server is asked again, both questions in one request. Meanwhile
- * the last answers stay, carried through each edit ({@link Entry#moved}). An answer for a text that
- * is no longer the one asked about is dropped. A server still loading that answers with nothing is
- * asked again a little later ({@link #RETRY}). With both settings off ({@link Flags#asks}) nothing
- * is asked.
+ * the answers are not for it, the server is asked again, both questions in one request. Inlay hints
+ * are asked only for the lines around the editor's top ({@link #window}); when the editor scrolls
+ * past them ({@link Entry#covers}) and rests, only the hints of the new lines are asked, the
+ * semantic tokens, asked of the whole text, kept. A server that says its hints or tokens changed
+ * ({@code workspace/inlayHint/refresh}, {@code workspace/semanticTokens/refresh}) makes every entry
+ * stale ({@link #stale}), so the shown one is asked again. Meanwhile the last answers stay, carried
+ * through each edit ({@link Entry#moved}). An answer for a text that is no longer the one asked
+ * about is dropped. A server still loading that answers with nothing is asked again a little later
+ * ({@link #RETRY}). With both settings off ({@link Flags#asks}) nothing is asked.
  *
  * @param docs each open document's answers, by file
  */
@@ -38,6 +42,12 @@ public record Decorations(Map<Path, Decorations.Entry> docs) {
    * How long to wait before asking again a server that is still loading and answered with nothing.
    */
   public static final Duration RETRY = Duration.ofSeconds(2);
+
+  /** How many lines of an editor's text the tallest editor shows below its top. */
+  public static final int SCREEN = 120;
+
+  /** How many lines above and below what is shown get their hints too. */
+  public static final int MARGIN = 100;
 
   /** Nothing asked yet. */
   public static final Decorations NONE = new Decorations(Map.of());
@@ -68,6 +78,22 @@ public record Decorations(Map<Path, Decorations.Entry> docs) {
   public record Mark(int start, int end, String scope) {
     public Mark {
       Objects.requireNonNull(scope, "scope");
+    }
+  }
+
+  /**
+   * The lines {@code from} to {@code to}, the last left out, whose inlay hints an entry holds.
+   * Value type.
+   */
+  public record Lines(int from, int to) {
+
+    /** No lines. */
+    public static final Lines NONE = new Lines(0, 0);
+
+    public Lines {
+      if (from < 0 || to < from) {
+        throw new IllegalArgumentException("lines " + from + " to " + to);
+      }
     }
   }
 
@@ -136,28 +162,68 @@ public record Decorations(Map<Path, Decorations.Entry> docs) {
    * @param asking the text a question is waiting for, if one is
    * @param hints the inlay hints, by index
    * @param marks the classed names, sorted, not overlapping
+   * @param lines the lines whose hints were asked
    */
   public record Entry(
-      Rope text, boolean fresh, Optional<Rope> asking, List<Placed> hints, List<Mark> marks) {
+      Rope text,
+      boolean fresh,
+      Optional<Rope> asking,
+      List<Placed> hints,
+      List<Mark> marks,
+      Lines lines) {
     public Entry {
       Objects.requireNonNull(text, "text");
       Objects.requireNonNull(asking, "asking");
+      Objects.requireNonNull(lines, "lines");
       hints = List.copyOf(hints);
       marks = List.copyOf(marks);
     }
 
     /** Nothing known of {@code text}. */
     public static Entry empty(Rope text) {
-      return new Entry(text, false, Optional.empty(), List.of(), List.of());
+      return new Entry(text, false, Optional.empty(), List.of(), List.of(), Lines.NONE);
     }
 
     public Entry asking(Optional<Rope> a) {
-      return new Entry(text, fresh, a, hints, marks);
+      return new Entry(text, fresh, a, hints, marks, lines);
     }
 
     /** These answers, fresh again for their text and asking nothing (a failed question). */
     public Entry settled() {
-      return new Entry(text, true, Optional.empty(), hints, marks);
+      return new Entry(text, true, Optional.empty(), hints, marks, lines);
+    }
+
+    /**
+     * These answers, fresh again for their text, asking nothing and taken as the hints of {@code
+     * asked} (a failed question about them, not asked again until the editor scrolls past them).
+     */
+    public Entry settled(Lines asked) {
+      return new Entry(text, true, Optional.empty(), hints, marks, asked);
+    }
+
+    /**
+     * These answers, kept to be drawn but no longer fresh and asking nothing, so they are asked
+     * again; the same entry when it already is.
+     */
+    public Entry stale() {
+      return !fresh && asking.isEmpty()
+          ? this
+          : new Entry(text, false, Optional.empty(), hints, marks, lines);
+    }
+
+    /** These answers with {@code m} as the classed names. */
+    public Entry marks(List<Mark> m) {
+      return new Entry(text, fresh, asking, hints, m, lines);
+    }
+
+    /**
+     * Whether the hints held are of every line an editor whose top is {@code top} shows ({@link
+     * #SCREEN}). Law: the lines of {@link #window}{@code (top, text)} cover {@code top}.
+     */
+    public boolean covers(int top) {
+      int end = Math.min(text.lineCount(), top + SCREEN);
+      int start = Math.min(top, end);
+      return lines.from() <= start && end <= lines.to();
     }
 
     /**
@@ -173,7 +239,7 @@ public record Decorations(Map<Path, Decorations.Entry> docs) {
       }
       var delta = Delta.diff(text, after);
       if (delta.isIdentity()) {
-        return new Entry(after, fresh, asking, hints, marks);
+        return new Entry(after, fresh, asking, hints, marks, lines);
       }
       var r = delta.replacements().getFirst();
       int shift = r.text().length() - (r.to() - r.from());
@@ -193,7 +259,7 @@ public record Decorations(Map<Path, Decorations.Entry> docs) {
           keptMarks.add(new Mark(k.start() + shift, k.end() + shift, k.scope()));
         }
       }
-      return new Entry(after, false, asking, keptHints, keptMarks);
+      return new Entry(after, false, asking, keptHints, keptMarks, lines);
     }
   }
 
@@ -214,17 +280,60 @@ public record Decorations(Map<Path, Decorations.Entry> docs) {
     return new Decorations(next);
   }
 
+  /**
+   * Every entry {@linkplain Entry#stale stale}; the same value when each already is. Law: a stale
+   * entry keeps its hints and marks.
+   */
+  public Decorations stale() {
+    Map<Path, Entry> next = null;
+    for (var x : docs.entrySet()) {
+      var e = x.getValue().stale();
+      if (e != x.getValue()) {
+        if (next == null) {
+          next = new HashMap<>(docs);
+        }
+        next.put(x.getKey(), e);
+      }
+    }
+    return next == null ? this : new Decorations(next);
+  }
+
   /** The whole of {@code text} as the server counts it. Pure. */
   public static Lsp.Span whole(Rope text) {
     return new Lsp.Span(new Lsp.Pos(0, 0), Lsp.posInLines(text, text.length()));
   }
 
   /**
-   * {@code answer} placed in {@code text}, a document's text whose lines end with {@code \n} alone.
-   * Hints past the text are dropped, tokens of a type with no scope too; marks are cut to their
-   * line and keep their order, none overlapping the one before. Pure.
+   * The lines of {@code text} whose hints are asked while an editor's top is {@code top}: what it
+   * shows ({@link #SCREEN}) and {@link #MARGIN} lines either side, within the text. Pure.
    */
+  public static Lines window(int top, Rope text) {
+    int count = text.lineCount();
+    int at = Math.min(Math.max(0, top), count);
+    return new Lines(Math.max(0, at - MARGIN), Math.min(count, at + SCREEN + MARGIN));
+  }
+
+  /** {@code lines} of {@code text} as the server counts them. Pure. */
+  public static Lsp.Span span(Lines lines, Rope text) {
+    var end =
+        lines.to() >= text.lineCount()
+            ? Lsp.posInLines(text, text.length())
+            : new Lsp.Pos(lines.to(), 0);
+    return new Lsp.Span(new Lsp.Pos(Math.min(lines.from(), end.line()), 0), end);
+  }
+
+  /** {@code answer} placed in {@code text}, its hints asked of every line. Pure. */
   public static Entry placed(Rope text, Answer answer) {
+    return placed(text, answer, new Lines(0, text.lineCount()));
+  }
+
+  /**
+   * {@code answer} placed in {@code text}, a document's text whose lines end with {@code \n} alone,
+   * its hints asked of {@code lines}. Hints past the text are dropped, tokens of a type with no
+   * scope too; marks are cut to their line and keep their order, none overlapping the one before.
+   * Pure.
+   */
+  public static Entry placed(Rope text, Answer answer, Lines lines) {
     var hints = new ArrayList<Placed>(answer.hints().size());
     for (var h : answer.hints()) {
       if (h.at().line() < text.lineCount()) {
@@ -246,7 +355,7 @@ public record Decorations(Map<Path, Decorations.Entry> docs) {
         reached = end;
       }
     }
-    return new Entry(text, true, Optional.empty(), hints, marks);
+    return new Entry(text, true, Optional.empty(), hints, marks, lines);
   }
 
   /**

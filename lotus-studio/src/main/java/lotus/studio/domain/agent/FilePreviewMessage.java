@@ -22,7 +22,7 @@ public sealed interface FilePreviewMessage extends Message {
   }
 
   /** What reading {@code path}, open in session {@code session}, gave. */
-  record Read(String session, String path, Result<FilePreview.Read> read)
+  record Read(String session, String path, Result<FilePreview.Body> read)
       implements FilePreviewMessage {
     public Read {
       Objects.requireNonNull(session, "session");

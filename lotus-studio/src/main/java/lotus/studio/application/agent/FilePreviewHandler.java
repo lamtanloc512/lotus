@@ -54,9 +54,7 @@ public final class FilePreviewHandler implements Handler<FilePreviewMessage> {
                       session,
                       a.previews()
                           .of(session)
-                          .read(
-                              path,
-                              read.fold(r -> (FilePreview.Body) r, FilePreview.Failed::new))));
+                          .read(path, read.fold(r -> r, FilePreview.Failed::new))));
       case FilePreviewMessage.Show(var path) -> Next.of(change(s, id, open.show(path)));
       case FilePreviewMessage.Close(var path) -> Next.of(change(s, id, open.close(path)));
       case FilePreviewMessage.CloseShown() -> Next.of(change(s, id, open.closeShown()));
