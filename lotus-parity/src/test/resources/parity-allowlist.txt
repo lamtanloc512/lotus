@@ -1,3 +1,12 @@
 # Known differences between Lotuspad and Lotus Studio, one per line: <region> <look>: <reason>.
 # The list only shrinks: a listed region that matches fails the test until its line is removed.
-# Every region matches in both looks and none is listed.
+title-bar light: the right-hand panel buttons drawn since Linux's drawn title bar (15ce48c7); lotus-pad is deprecated (ADR 0144)
+project-picker-title-bar light: the same title bar as title-bar
+untitled-title-bar light: the same title bar as title-bar
+agent-trajectory light: rows that light and open their detail (ADR 0133)
+agent-statistics light: one table of turns and steps (ADR 0134)
+title-bar dark: the right-hand panel buttons drawn since Linux's drawn title bar (15ce48c7); lotus-pad is deprecated (ADR 0144)
+project-picker-title-bar dark: the same title bar as title-bar
+untitled-title-bar dark: the same title bar as title-bar
+agent-trajectory dark: rows that light and open their detail (ADR 0133)
+agent-statistics dark: one table of turns and steps (ADR 0134)
