@@ -1,9 +1,9 @@
-# Builds Lotuspad for every platform and, for a tag v*, publishes them as a GitHub release:
-#   Linux    Lotuspad-<version>-linux-x86_64.AppImage, Lotuspad-<version>-linux-aarch64.AppImage
-#   Windows  Lotuspad-<version>-windows-x64-setup.exe (a setup wizard), Lotuspad-<version>-windows-x64.zip
-#   macOS    Lotuspad-<version>-macos-arm64.zip, Lotuspad-<version>-macos-x64.zip
+# Builds Lotus Studio for every platform and, for a tag v*, publishes them as a GitHub release:
+#   Linux    LotusStudio-<version>-linux-x86_64.AppImage, LotusStudio-<version>-linux-aarch64.AppImage
+#   Windows  LotusStudio-<version>-windows-x64-setup.exe (a setup wizard), LotusStudio-<version>-windows-x64.zip
+#   macOS    LotusStudio-<version>-macos-arm64.zip, LotusStudio-<version>-macos-x64.zip
 # Each build runs on a machine of its own OS and CPU: jpackage builds only for the machine it runs on, and each app is
-# launched once there to make its AOT cache (lotus-pad/packaging/train-aot.sh), which holds only for that runtime.
+# launched once there to make its AOT cache (lotus-studio/packaging/train-aot.sh), which holds only for that runtime.
 # A tag with a suffix (v0.1.1-beta, v0.2.0-rc.1) publishes a pre-release; the site offers the newest release either way.
 # After publishing, the site job writes the release's files to site/release.json on main, so the site lists them without
 # GitHub's API, whose limit for visitors without an account is 60 requests an hour per address (one office is one address).
@@ -78,8 +78,8 @@ jobs:
       - name: JWM's development headers, for its Linux library built from native/ (ADR 0130)
         if: startsWith(matrix.name, 'linux-')
         run: sudo apt-get update -q && sudo apt-get install -y -q libx11-dev libxrandr-dev libxcursor-dev libxi-dev libgl-dev
-      - name: Build the jars
-        run: mvn -B -q install -DskipTests
+      - name: Build Lotus Studio and the modules it needs
+        run: mvn -B -q -pl lotus-studio -am install -DskipTests
 
       - name: A display for the training launch
         if: startsWith(matrix.name, 'linux-')
@@ -93,7 +93,7 @@ jobs:
           curl -sSfL -o "$RUNNER_TEMP/appimagetool" \
             "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$(uname -m).AppImage"
           chmod +x "$RUNNER_TEMP/appimagetool"
-          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" lotus-pad/packaging/linux/build-appimage.sh dist
+          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" lotus-studio/packaging/linux/build-appimage.sh dist
 
       - name: Inno Setup for the Windows installer
         if: matrix.name == 'windows-x64'
@@ -104,18 +104,18 @@ jobs:
 
       - name: Windows installer and zip
         if: matrix.name == 'windows-x64'
-        run: lotus-pad/packaging/windows/build-windows.sh dist
+        run: lotus-studio/packaging/windows/build-windows.sh dist
 
       - name: macOS app
         if: startsWith(matrix.name, 'macos-')
-        run: lotus-pad/packaging/macos/build-app.sh "${MATRIX_NAME#macos-}" dist
+        run: lotus-studio/packaging/macos/build-app.sh "${MATRIX_NAME#macos-}" dist
         env:
           MATRIX_NAME: ${{ matrix.name }}
 
       - uses: actions/upload-artifact@v4
         with:
-          name: lotuspad-${{ matrix.name }}
-          path: dist/Lotuspad-*
+          name: lotus-studio-${{ matrix.name }}
+          path: dist/LotusStudio-*
           if-no-files-found: error
 
   # Signs each tested macOS build with Developer ID (sign-app.sh: inside out, the libraries in the jars too, the AOT
@@ -140,12 +140,12 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
-          name: lotuspad-macos-${{ matrix.arch }}
+          name: lotus-studio-macos-${{ matrix.arch }}
           path: built
 
       - name: Unpack the tested build
         run: |
-          ZIP=$(ls built/Lotuspad-*-macos-"$ARCH".zip)
+          ZIP=$(ls built/LotusStudio-*-macos-"$ARCH".zip)
           echo "ZIP_NAME=$(basename "$ZIP")" >> "$GITHUB_ENV"
           mkdir work && ditto -x -k "$ZIP" work
           ls work
@@ -179,9 +179,9 @@ jobs:
             echo "::error::MACOS_CERTIFICATE_P12 has no 'Developer ID Application' identity for team $APPLE_TEAM_ID"; exit 1
           fi
           echo "Signing as: $IDENTITY"
-          lotus-pad/packaging/macos/sign-app.sh work/Lotuspad.app "$IDENTITY"
-          codesign --verify --strict --verbose=2 work/Lotuspad.app
-          codesign -dv work/Lotuspad.app 2>&1 | grep -q "^TeamIdentifier=$APPLE_TEAM_ID$"
+          lotus-studio/packaging/macos/sign-app.sh work/LotusStudio.app "$IDENTITY"
+          codesign --verify --strict --verbose=2 work/LotusStudio.app
+          codesign -dv work/LotusStudio.app 2>&1 | grep -q "^TeamIdentifier=$APPLE_TEAM_ID$"
 
       - name: Notarize and staple
         if: env.HAS_SIGNING == 'true'
@@ -197,7 +197,7 @@ jobs:
           else
             printf '%s' "$NOTARY_KEY" | base64 --decode > "$KEY"
           fi
-          ditto -c -k --keepParent work/Lotuspad.app notarize.zip
+          ditto -c -k --keepParent work/LotusStudio.app notarize.zip
           xcrun notarytool submit notarize.zip --key "$KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" \
             --wait --timeout 30m --output-format json | tee notary.json
           rm -f notarize.zip
@@ -210,9 +210,9 @@ jobs:
             exit 1
           fi
           rm -f "$KEY"
-          xcrun stapler staple work/Lotuspad.app
-          xcrun stapler validate work/Lotuspad.app
-          spctl --assess --type execute --verbose=2 work/Lotuspad.app
+          xcrun stapler staple work/LotusStudio.app
+          xcrun stapler validate work/LotusStudio.app
+          spctl --assess --type execute --verbose=2 work/LotusStudio.app
 
       - name: Remove the signing keychain
         if: always()
@@ -234,8 +234,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: lotuspad-macos-${{ matrix.arch }}-signed
-          path: signed/Lotuspad-*
+          name: lotus-studio-macos-${{ matrix.arch }}-signed
+          path: signed/LotusStudio-*
           if-no-files-found: error
 
   release:
@@ -247,26 +247,26 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: lotuspad-linux-*
+          pattern: lotus-studio-linux-*
           path: dist
           merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
-          pattern: lotuspad-windows-*
+          pattern: lotus-studio-windows-*
           path: dist
           merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
-          pattern: lotuspad-macos-*-signed
+          pattern: lotus-studio-macos-*-signed
           path: dist
           merge-multiple: true
       - name: Checksums
-        run: cd dist && sha256sum Lotuspad-* > SHA256SUMS
+        run: cd dist && sha256sum LotusStudio-* > SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
           generate_release_notes: true
-          name: Lotuspad ${{ github.ref_name }}
+          name: Lotus Studio ${{ github.ref_name }}
           prerelease: ${{ contains(github.ref_name, '-') }}
 
   site:

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Lotus Studio
+GenericName=Code Editor
+Comment=A code editor and coding-agent harness
+Exec=lotus-studio %f
+Icon=lotus-studio
+Terminal=false
+Categories=Development;IDE;TextEditor;
+Keywords=editor;agent;code;lsp;git;
+MimeType=inode/directory;text/plain;
+StartupWMClass=LotusStudio
