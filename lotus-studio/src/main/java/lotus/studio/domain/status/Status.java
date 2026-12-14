@@ -11,6 +11,7 @@ import lotus.studio.domain.encoding.EncodingMessage;
 import lotus.studio.domain.encoding.EncodingPicker;
 import lotus.studio.domain.encoding.Encodings;
 import lotus.studio.domain.goline.GoLineMessage;
+import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.picture.PictureRules;
 
 /**
@@ -32,15 +33,27 @@ public final class Status {
    * @param text what it says
    * @param press what a press sends, if it is a button
    */
-  public record Fact(String key, String text, Optional<Message> press) {
+  public record Fact(
+      String key, String text, Optional<Message> press, Optional<ContextMenu.Target> menu) {
     public Fact {
       Objects.requireNonNull(key, "key");
       Objects.requireNonNull(text, "text");
       Objects.requireNonNull(press, "press");
+      Objects.requireNonNull(menu, "menu");
+    }
+
+    /** A fact a press sends {@code press} from. */
+    public Fact(String key, String text, Optional<Message> press) {
+      this(key, text, press, Optional.empty());
     }
 
     static Fact of(String key, String text) {
       return new Fact(key, text, Optional.empty());
+    }
+
+    /** A fact a press opens the menu about {@code target} from. */
+    static Fact menu(String key, String text, ContextMenu.Target target) {
+      return new Fact(key, text, Optional.empty(), Optional.of(target));
     }
   }
 
@@ -74,7 +87,7 @@ public final class Status {
         if (!d.eol().equals("\n") || o.bool("status_bar.line_endings_button")) {
           out.add(Fact.of("ends", ends(d.eol())));
         }
-        out.add(Fact.of("indent", d.indent().label()));
+        out.add(Fact.menu("indent", d.indent().label(), new ContextMenu.IndentPick(d.file())));
       }
       case Tab.Picture p -> {
         var image = p.image();

@@ -75,6 +75,23 @@ class StudioStatusTest {
   }
 
   @Test
+  void theIndentInTheBarOpensAMenuAndPickingOneIndentsTheFileSo() {
+    var app = opened(latin);
+    assertThat(app.dump()).contains("Spaces: 4");
+    app.press("Spaces: 4").settle();
+    assertThat(app.state().menu()).isPresent();
+    assertThat(app.dump()).contains("Indent Using").contains("Spaces: 2").contains("Tabs");
+    app.press("Spaces: 2").settle();
+    var doc = (lotus.studio.domain.editor.Tab.Doc) app.state().editors().current().orElseThrow();
+    assertThat(doc.indent().unit()).isEqualTo("  ");
+    assertThat(app.state().menu()).isEmpty();
+    assertThat(app.dump()).contains("Spaces: 2");
+    app.press("Spaces: 2").settle().press("Tabs").settle();
+    doc = (lotus.studio.domain.editor.Tab.Doc) app.state().editors().current().orElseThrow();
+    assertThat(doc.indent().tabs()).isTrue();
+  }
+
+  @Test
   void aCrlfWindows1252FileSaysSoAndIsSavedBackInIt() throws IOException {
     var app = opened(latin);
     var dump = app.dump();

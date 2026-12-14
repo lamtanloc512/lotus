@@ -21,6 +21,7 @@ import lotus.studio.domain.commands.Command;
 import lotus.studio.domain.commands.Keymap;
 import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.files.PanelRules;
 import lotus.studio.domain.lsp.CodeRules;
@@ -83,6 +84,7 @@ public final class MenuView {
       case ContextMenu.ModelChoice m -> AiSection.modelChoices(s);
       case ContextMenu.ComposerModel m -> AiSection.modelChoices(s, m);
       case ContextMenu.ComposerEffort e -> efforts(s);
+      case ContextMenu.IndentPick(var file) -> indents(s, file);
       case ContextMenu.Readiness r -> ReadinessBar.entries(s);
     };
   }
@@ -286,6 +288,30 @@ public final class MenuView {
     out.add(
         command(s, "agent.new-session", "Start a new session", new AgentMessage.NewSession())
             .icon(Icons.PLUS));
+    return out;
+  }
+
+  /** The indents a file may take, the one it has checked; picking one indents it so from now on. */
+  static List<MenuEntry<Message>> indents(Studio s, Path file) {
+    var out = new ArrayList<MenuEntry<Message>>();
+    out.add(MenuEntry.header("Indent Using"));
+    var now =
+        s.editors().tabs().stream()
+            .filter(t -> t instanceof Tab.Doc d && d.file().equals(file))
+            .map(t -> ((Tab.Doc) t).indent())
+            .findFirst();
+    var choices =
+        List.of(
+            lotus.api.Indent.spaces(2),
+            lotus.api.Indent.spaces(4),
+            lotus.api.Indent.spaces(8),
+            lotus.api.Indent.TABS);
+    for (var i : choices) {
+      boolean on = now.map(n -> n.unit().equals(i.unit())).orElse(false);
+      out.add(
+          item(i.label(), new EditorMessage.SetIndent(file, now.map(n -> n.unit(i)).orElse(i)))
+              .checked(on));
+    }
     return out;
   }
 

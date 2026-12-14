@@ -14,6 +14,14 @@ import lotus.studio.domain.Message;
 /** What happens in the editor. Value types. */
 public sealed interface EditorMessage extends Message {
 
+  /** Indent {@code file}'s lines by {@code indent} from now on: what Tab, Enter and guides use. */
+  record SetIndent(Path file, lotus.api.Indent indent) implements EditorMessage {
+    public SetIndent {
+      java.util.Objects.requireNonNull(file, "file");
+      java.util.Objects.requireNonNull(indent, "indent");
+    }
+  }
+
   /** Show {@code file} in a tab, reading it first when it is not open. */
   record Open(Path file) implements EditorMessage {
     public Open {

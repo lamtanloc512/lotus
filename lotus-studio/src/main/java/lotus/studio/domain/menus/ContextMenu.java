@@ -126,6 +126,13 @@ public record ContextMenu(Anchor at, Target target) {
     }
   }
 
+  /** The indents {@code file} may take, from the status bar's indent: spaces 2, 4, 8 or tabs. */
+  public record IndentPick(Path file) implements Target {
+    public IndentPick {
+      Objects.requireNonNull(file, "file");
+    }
+  }
+
   /** The efforts the composer's effort chip offers, those the provider takes. */
   public record ComposerEffort() implements Target {}
 

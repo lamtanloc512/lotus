@@ -14,6 +14,7 @@ import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.status.Status;
 import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.window.WindowMessage;
@@ -80,8 +81,9 @@ public final class StatusBarView {
     for (var f : s.agent().view() ? List.<Status.Fact>of() : Status.facts(s)) {
       var label = k.text(f.text(), Type.XS).color(t.mutedForeground()).noWrap();
       var box =
-          f.press()
-              .map(press -> quiet(k, label).onPress(press))
+          f.menu()
+              .map(menu -> quiet(k, label).onPressAt(at -> new MenuMessage.Show(menu, at)))
+              .or(() -> f.press().map(press -> quiet(k, label).onPress(press)))
               .orElseGet(() -> f.key().equals("caret") ? quiet(k, label) : item(k, label));
       int rank = RANKS.getOrDefault(f.key(), 0);
       row.add((rank > 0 ? rank(box, rank) : box).key(f.key()));

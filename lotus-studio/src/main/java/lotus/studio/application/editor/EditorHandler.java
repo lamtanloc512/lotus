@@ -215,6 +215,8 @@ public final class EditorHandler implements Handler<EditorMessage> {
       case EditorMessage.CloseSaved() ->
           Next.of(s.editors(EditorRules.closeWhere(e, f -> e.tab(f).filter(Tab::dirty).isEmpty())));
       case EditorMessage.CloseAll() -> Next.of(s.editors(EditorRules.closeWhere(e, f -> true)));
+      case EditorMessage.SetIndent(var file, var indent) ->
+          Next.of(s.editors(EditorRules.doc(s.editors(), file, d -> d.indent(indent))));
       case EditorMessage.CopyTrimmed() -> {
         var d = FindRules.doc(s).filter(x -> x.caret().selected() > 0);
         if (d.isEmpty()) {
