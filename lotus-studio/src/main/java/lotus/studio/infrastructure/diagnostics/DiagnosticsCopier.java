@@ -8,14 +8,12 @@ import lotus.core.Report;
 import lotus.core.Watchdog;
 import lotus.studio.application.Performer;
 import lotus.studio.application.diagnostics.CopyDiagnostics;
-import lotus.studio.application.files.CopyText;
 import lotus.studio.infrastructure.StudioHome;
-import lotus.studio.infrastructure.files.Clipboard;
 
 /**
  * Performs {@link CopyDiagnostics}: the runtime, the memory used, the log's path ({@link
  * StudioHome#log}), where the UI thread's time went and the newest hundred log lines, put on the
- * clipboard through {@link Clipboard}.
+ * clipboard by the handler ({@code Cmd.copy}).
  *
  * <p>Engine (OOP shell): reads the clock and the runtime; holds nothing of its own.
  */
@@ -25,12 +23,10 @@ public final class DiagnosticsCopier implements Performer<CopyDiagnostics> {
   /** The most log lines copied. */
   static final int LINES = 100;
 
-  private final Clipboard clipboard;
   private final StudioHome home;
 
   @Inject
-  public DiagnosticsCopier(Clipboard clipboard, StudioHome home) {
-    this.clipboard = clipboard;
+  public DiagnosticsCopier(StudioHome home) {
     this.home = home;
   }
 
@@ -40,15 +36,15 @@ public final class DiagnosticsCopier implements Performer<CopyDiagnostics> {
   }
 
   @Override
-  public Boolean perform(CopyDiagnostics request) throws Exception {
-    return clipboard.perform(new CopyText(text(home.log())));
+  public String perform(CopyDiagnostics request) {
+    return text(home.log());
   }
 
   /** The diagnostics as they are now, naming the log at {@code log}. Reads the clock. */
   static String text(Path log) {
     var rt = Runtime.getRuntime();
     var out =
-        new StringBuilder("Lotus Studio diagnostics, ")
+        new StringBuilder("Lotuspad diagnostics, ")
             .append(LocalDateTime.now().withNano(0))
             .append("\nJava ")
             .append(Runtime.version())

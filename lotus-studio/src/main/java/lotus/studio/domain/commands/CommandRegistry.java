@@ -2,11 +2,14 @@ package lotus.studio.domain.commands;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import lotus.api.Platform;
 
 /**
@@ -84,9 +87,28 @@ public record CommandRegistry<S, M>(List<Command<S, M>> commands) {
   }
 
   /** The command named {@code id}, if registered. */
+  @SuppressWarnings("unchecked") // the index was built from this registry's own commands
   public Optional<Command<S, M>> find(Command.Id id) {
-    return commands.stream().filter(c -> c.id().equals(id)).findFirst();
+    var index = INDEX.get();
+    if (index == null || index.commands() != commands) {
+      var byId = new HashMap<Command.Id, Command<?, ?>>(commands.size() * 2);
+      for (var c : commands) {
+        byId.put(c.id(), c);
+      }
+      index = new Index(commands, byId);
+      INDEX.set(index);
+    }
+    return Optional.ofNullable((Command<S, M>) index.byId().get(id));
   }
+
+  /** The commands of the registry asked last, by id. */
+  private record Index(List<?> commands, Map<Command.Id, Command<?, ?>> byId) {}
+
+  /**
+   * The index of the registry {@link #find} was asked of last, so finding the commands of the key
+   * map every frame costs a lookup each, not a walk of the registry.
+   */
+  private static final AtomicReference<Index> INDEX = new AtomicReference<>();
 
   /**
    * The key bindings to put on a box for {@code context} in {@code state}: each binding, of one
@@ -95,11 +117,45 @@ public record CommandRegistry<S, M>(List<Command<S, M>> commands) {
    */
   public List<Key<M>> keys(Keymap keymap, Keymap.Context context, S state) {
     var out = new ArrayList<Key<M>>();
+    for (var b : bound(keymap, context)) {
+      b.command().message(state).ifPresent(m -> out.add(new Key<>(b.keystroke(), m)));
+    }
+    return List.copyOf(out);
+  }
+
+  /**
+   * A binding of {@code keymap} resolved to its registered command, before any state is asked.
+   *
+   * @param keystroke one stroke or a sequence, in {@link Keymap.Keys} normal form
+   * @param command the command it runs
+   * @param <S> the program's state
+   * @param <M> the program's message
+   */
+  public record Bound<S, M>(String keystroke, Command<S, M> command) {
+    public Bound {
+      Objects.requireNonNull(keystroke, "keystroke");
+      Objects.requireNonNull(command, "command");
+    }
+  }
+
+  /**
+   * The bindings in {@code context} of registered commands, in key map order: what {@link #keys}
+   * asks the state about. It reads no state, so a view keeps it while the key map stays. Law:
+   * {@code keys(k, c, s)} is {@code bound(k, c)} with each command's message in {@code s}, those
+   * that cannot run left out.
+   */
+  public List<Bound<S, M>> bound(Keymap keymap, Keymap.Context context) {
+    var byId = new HashMap<Command.Id, Command<S, M>>(commands.size() * 2);
+    for (var c : commands) {
+      byId.put(c.id(), c);
+    }
+    var out = new ArrayList<Bound<S, M>>();
     for (var b : keymap.bindings()) {
       if (b.context().equals(context)) {
-        find(b.command())
-            .flatMap(c -> c.message(state))
-            .ifPresent(m -> out.add(new Key<>(b.keys().toString(), m)));
+        var c = byId.get(b.command());
+        if (c != null) {
+          out.add(new Bound<>(b.keys().toString(), c));
+        }
       }
     }
     return List.copyOf(out);

@@ -38,7 +38,6 @@ import lotus.studio.application.agent.SaveSession;
 import lotus.studio.application.agent.SteerAgent;
 import lotus.studio.application.agent.StopAgent;
 import lotus.studio.application.agent.SumUp;
-import lotus.studio.application.files.CopyText;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
@@ -91,7 +90,6 @@ class StudioSteeringTest {
                   }),
               performer(StopAgent.class, r -> null),
               performer(AnswerAgent.class, r -> null),
-              performer(CopyText.class, r -> true),
               performer(ListSessions.class, r -> List.of()),
               performer(LoadSession.class, r -> null),
               performer(SaveSession.class, r -> 0L),

@@ -1,9 +1,9 @@
-# Builds Lotuspad for every platform and, for a tag v*, publishes them as a GitHub release:
+# Builds Lotuspad (the lotus-studio module) for every platform and, for a tag v*, publishes them as a GitHub release:
 #   Linux    Lotuspad-<version>-linux-x86_64.AppImage, Lotuspad-<version>-linux-aarch64.AppImage
 #   Windows  Lotuspad-<version>-windows-x64-setup.exe (a setup wizard), Lotuspad-<version>-windows-x64.zip
 #   macOS    Lotuspad-<version>-macos-arm64.zip, Lotuspad-<version>-macos-x64.zip
 # Each build runs on a machine of its own OS and CPU: jpackage builds only for the machine it runs on, and each app is
-# launched once there to make its AOT cache (lotus-pad/packaging/train-aot.sh), which holds only for that runtime.
+# launched once there to make its AOT cache (lotus-studio/packaging/train-aot.sh), which holds only for that runtime.
 # A tag with a suffix (v0.1.1-beta, v0.2.0-rc.1) publishes a pre-release; the site offers the newest release either way.
 # After publishing, the site job writes the release's files to site/release.json on main, so the site lists them without
 # GitHub's API, whose limit for visitors without an account is 60 requests an hour per address (one office is one address).
@@ -78,8 +78,8 @@ jobs:
       - name: JWM's development headers, for its Linux library built from native/ (ADR 0130)
         if: startsWith(matrix.name, 'linux-')
         run: sudo apt-get update -q && sudo apt-get install -y -q libx11-dev libxrandr-dev libxcursor-dev libxi-dev libgl-dev
-      - name: Build the jars
-        run: mvn -B -q install -DskipTests
+      - name: Build Lotuspad (lotus-studio) and the modules it needs
+        run: mvn -B -q -pl lotus-studio -am install -DskipTests
 
       - name: A display for the training launch
         if: startsWith(matrix.name, 'linux-')
@@ -93,7 +93,7 @@ jobs:
           curl -sSfL -o "$RUNNER_TEMP/appimagetool" \
             "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$(uname -m).AppImage"
           chmod +x "$RUNNER_TEMP/appimagetool"
-          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" lotus-pad/packaging/linux/build-appimage.sh dist
+          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" lotus-studio/packaging/linux/build-appimage.sh dist
 
       - name: Inno Setup for the Windows installer
         if: matrix.name == 'windows-x64'
@@ -104,11 +104,11 @@ jobs:
 
       - name: Windows installer and zip
         if: matrix.name == 'windows-x64'
-        run: lotus-pad/packaging/windows/build-windows.sh dist
+        run: lotus-studio/packaging/windows/build-windows.sh dist
 
       - name: macOS app
         if: startsWith(matrix.name, 'macos-')
-        run: lotus-pad/packaging/macos/build-app.sh "${MATRIX_NAME#macos-}" dist
+        run: lotus-studio/packaging/macos/build-app.sh "${MATRIX_NAME#macos-}" dist
         env:
           MATRIX_NAME: ${{ matrix.name }}
 
@@ -179,7 +179,7 @@ jobs:
             echo "::error::MACOS_CERTIFICATE_P12 has no 'Developer ID Application' identity for team $APPLE_TEAM_ID"; exit 1
           fi
           echo "Signing as: $IDENTITY"
-          lotus-pad/packaging/macos/sign-app.sh work/Lotuspad.app "$IDENTITY"
+          lotus-studio/packaging/macos/sign-app.sh work/Lotuspad.app "$IDENTITY"
           codesign --verify --strict --verbose=2 work/Lotuspad.app
           codesign -dv work/Lotuspad.app 2>&1 | grep -q "^TeamIdentifier=$APPLE_TEAM_ID$"
 

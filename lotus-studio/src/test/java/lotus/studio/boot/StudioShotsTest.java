@@ -1014,7 +1014,7 @@ class StudioShotsTest {
                       new Access(
                           AgentSettings.Provider.ANTHROPIC,
                           true,
-                          "Key kept in Lotus Studio's folder",
+                          "Key kept in Lotuspad's folder",
                           Access.masked("sk-ant-api03-shot-key-wxyz"),
                           List.of(
                               "claude-opus-4-1",

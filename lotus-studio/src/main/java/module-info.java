@@ -17,6 +17,11 @@ open module lotus.studio {
   requires org.eclipse.lsp4j.jsonrpc;
   requires com.google.gson;
   requires java.net.http;
+  // the tests listen to lsp4j's java.util.logging; compile time only, for the language server's
+  // module view of them
+  requires static java.logging;
+  // the bench reads a thread's allocated bytes; compile time only
+  requires static jdk.management;
   requires jakarta.inject;
   requires jakarta.cdi;
   requires io.quarkus.arc;

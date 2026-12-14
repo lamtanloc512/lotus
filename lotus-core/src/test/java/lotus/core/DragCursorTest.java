@@ -53,12 +53,12 @@ class DragCursorTest {
   }
 
   @Example
-  void aPressableThingIsMovedWithTheArrow() {
+  void aPressableThingIsMovedWithTheClosedHand() {
     var app = app();
     app.down(150, 50).hover(180, 60).frame();
-    assertThat(app.cursor()).isEqualTo(Cursor.ARROW);
+    assertThat(app.cursor()).isEqualTo(Cursor.MOVE);
     app.hover(60, 60).frame();
-    assertThat(app.cursor()).as("the shape stays for the whole drag").isEqualTo(Cursor.ARROW);
+    assertThat(app.cursor()).as("the shape stays for the whole drag").isEqualTo(Cursor.MOVE);
   }
 
   @Example

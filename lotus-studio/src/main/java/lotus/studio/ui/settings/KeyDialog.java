@@ -69,7 +69,7 @@ public final class KeyDialog {
                     + name
                     + " API key to use "
                     + name
-                    + "'s models in Lotus Studio. It is kept in"
+                    + "'s models in Lotuspad. It is kept in"
                     + " ~/.lotus-studio/agent.properties, readable by you only; "
                     + variable(p)
                     + " in the environment wins over it.",

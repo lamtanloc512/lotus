@@ -203,6 +203,9 @@ void jwm::WindowWin32::setMouseCursor(MouseCursor cursor) {
         case MouseCursor::RESIZE_NWSE:
             cursorName = IDC_SIZENWSE;
             break;
+        case MouseCursor::MOVE:
+            cursorName = IDC_SIZEALL;
+            break;
         
         default:
             break;

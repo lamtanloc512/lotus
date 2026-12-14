@@ -78,7 +78,7 @@ public final class TrustView {
                     .maxHeight(260)
                     .scrollY(),
                 k.text(
-                        "Until you trust them, Lotus Studio uses the project's other settings, your"
+                        "Until you trust them, Lotuspad uses the project's other settings, your"
                             + " own servers, and the agent loads only your own hooks and MCP servers.",
                         Type.SM)
                     .color(t.mutedForeground()),

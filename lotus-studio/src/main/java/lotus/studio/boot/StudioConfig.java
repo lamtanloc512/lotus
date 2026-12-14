@@ -26,7 +26,7 @@ interface StudioConfig {
   /** The window's title and size, in points. */
   interface Window {
 
-    @WithDefault("Lotus Studio")
+    @WithDefault("Lotuspad")
     String title();
 
     @WithDefault("1000")

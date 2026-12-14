@@ -13,12 +13,11 @@ import lotus.api.Style;
 import lotus.api.Ui;
 import lotus.kit.ChatLook;
 import lotus.kit.Kit;
+import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Panels;
-import lotus.studio.domain.commands.CommandsMessage;
-import lotus.studio.domain.commands.Keymap;
 import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.menus.MenuMessage;
@@ -96,8 +95,23 @@ public final class StudioView {
         .background(t.background());
   }
 
-  /** The editor's page while a folder is open and no file is: the keys to begin with. */
+  private record Hints(Theme theme, Node<Message> page) {}
+
+  private static volatile Hints hints;
+
+  /** {@link #page} for {@code k}'s theme, the same node while the theme stays. */
   private static Node<Message> hints(Kit<Message> k) {
+    var h = hints;
+    if (h != null && h.theme() == k.theme()) {
+      return h.page();
+    }
+    var page = page(k);
+    hints = new Hints(k.theme(), page);
+    return page;
+  }
+
+  /** The editor's page while a folder is open and no file is: the keys to begin with. */
+  private static Node<Message> page(Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     return ui.column(
@@ -105,7 +119,7 @@ public final class StudioView {
             ui.row(
                 ui.spacer(),
                 ui.column(
-                        k.heading("Lotus Studio", Type.XL),
+                        k.heading("Lotuspad", Type.XL),
                         k.muted("A plain text editor, built with lotus-ui."),
                         k.space(2),
                         hint(k, "mod-n", "New file"),
@@ -170,7 +184,7 @@ public final class StudioView {
                     Axis.ROW, d -> new WindowMessage.ResizeRight(d, edge + SPLITTER / 2, others))
                 .key("right-splitter"));
         parts.add(
-            card(OverviewView.panel(s, k), k)
+            card(OverviewView.panel(s, k, true), k)
                 .width(s.agent().panels().right())
                 .grow(0)
                 .shrinkTo(Panels.MIN)
@@ -312,9 +326,6 @@ public final class StudioView {
    * it is open, whatever has focus, an open menu, and Inline Assist, whose answer ⌘↩ accepts.
    */
   private static Node.Box<Message> keys(Node.Box<Message> root, Studio s) {
-    for (var key : StudioCommands.REGISTRY.keys(s.commands().keymap(), Keymap.Context.APP, s)) {
-      root = root.onKey(key.keystroke(), key.message());
-    }
     var escape = SetupForm.escape(s);
     if (escape.isEmpty()) {
       escape = SettingsView.escape(s);
@@ -328,12 +339,8 @@ public final class StudioView {
     if (escape.isEmpty()) {
       escape = InlineView.escape(s);
     }
-    if (escape.isPresent()) {
-      root = root.onKey("escape", escape.get());
-    }
-    for (var accept : InlineView.accept(s).stream().toList()) {
-      root = root.onKey("mod-enter", accept);
-    }
-    return root.onChord(CommandsMessage.Waiting::new);
+    var accept = InlineView.accept(s).stream().toList();
+    return new Node.Box<>(
+        root.axis(), root.children(), root.style(), AppKeys.root(s, escape, accept));
   }
 }

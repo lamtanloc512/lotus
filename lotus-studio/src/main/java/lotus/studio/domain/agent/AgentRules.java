@@ -70,7 +70,8 @@ public final class AgentRules {
         a.header(),
         a.inspect(),
         Waiting.EMPTY,
-        a.panels());
+        a.panels(),
+        a.previews());
   }
 
   /**

@@ -15,6 +15,8 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.ContextUse;
+import lotus.studio.domain.agent.Efforts;
+import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.commands.Command;
 import lotus.studio.domain.commands.Keymap;
 import lotus.studio.domain.commands.StudioCommands;
@@ -79,6 +81,8 @@ public final class MenuView {
       case ContextMenu.History h -> SidebarMenus.history(s, ZoneId.systemDefault());
       case ContextMenu.SettingChoice(var key) -> choices(s, key);
       case ContextMenu.ModelChoice m -> AiSection.modelChoices(s);
+      case ContextMenu.ComposerModel m -> AiSection.modelChoices(s, m);
+      case ContextMenu.ComposerEffort e -> efforts(s);
       case ContextMenu.Readiness r -> ReadinessBar.entries(s);
     };
   }
@@ -282,6 +286,21 @@ public final class MenuView {
     out.add(
         command(s, "agent.new-session", "Start a new session", new AgentMessage.NewSession())
             .icon(Icons.PLUS));
+    return out;
+  }
+
+  /** The efforts the chosen provider takes, the one in use checked; picking one sets it. */
+  private static List<MenuEntry<Message>> efforts(Studio s) {
+    var out = new ArrayList<MenuEntry<Message>>();
+    out.add(MenuEntry.header("Effort"));
+    var m = Model.of(s.inUse());
+    for (var e : Efforts.supported(m.provider())) {
+      out.add(
+          item(
+                  AgentView.effortLabel(e),
+                  new SettingsMessage.Set(Model.EFFORT, Model.effortValue(e)))
+              .checked(e == m.effort()));
+    }
     return out;
   }
 

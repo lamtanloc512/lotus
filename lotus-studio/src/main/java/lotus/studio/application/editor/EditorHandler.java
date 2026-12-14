@@ -15,7 +15,7 @@ import lotus.kit.SyntaxTheme;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
-import lotus.studio.application.files.CopyText;
+import lotus.studio.application.files.Copies;
 import lotus.studio.application.toasts.Notify;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
@@ -68,8 +68,7 @@ public final class EditorHandler implements Handler<EditorMessage> {
         WriteFile.class,
         RereadFile.class,
         ReadEditorConfig.class,
-        FormatText.class,
-        CopyText.class);
+        FormatText.class);
   }
 
   @Override
@@ -225,7 +224,7 @@ public final class EditorHandler implements Handler<EditorMessage> {
         var caret = d.get().caret();
         var trimmed = CopyTrim.of(SelectedLines.of(text, caret.start(), caret.end()).in(text));
         long n = trimmed.lines().count();
-        yield Next.of(s, Requests.ask(new CopyText(trimmed), r -> new EditorMessage.Copied(r, n)));
+        yield Next.of(s, Copies.copy(trimmed, r -> new EditorMessage.Copied(r, n)));
       }
       case EditorMessage.Copied(var copied, var lines) ->
           Next.of(

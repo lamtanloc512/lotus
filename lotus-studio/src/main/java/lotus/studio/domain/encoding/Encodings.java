@@ -38,7 +38,7 @@ public final class Encodings {
   public static final String FALLBACK = "windows-1252";
 
   /** What a file that is neither text nor a picture says. */
-  public static final String CANNOT_SHOW = "Lotus Studio cannot show this kind of file.";
+  public static final String CANNOT_SHOW = "Lotuspad cannot show this kind of file.";
 
   /**
    * Pictures with more pixels than this are not shown: decoded, each pixel takes four bytes (200 MB
@@ -133,7 +133,7 @@ public final class Encodings {
                   + i.height()
                   + " pixels, more than the "
                   + MAX_PICTURE_PIXELS / 1_000_000
-                  + " million Lotus Studio shows.")
+                  + " million Lotuspad shows.")
           : new Contents.Picture(i, bytes.length);
     }
     if (bytes.length >= 2 && (bytes[0] & 0xff) == 0xff && (bytes[1] & 0xff) == 0xfe) {

@@ -124,6 +124,7 @@ import org.eclipse.lsp4j.InitializedParams;
 import org.eclipse.lsp4j.InlayHint;
 import org.eclipse.lsp4j.InlayHintCapabilities;
 import org.eclipse.lsp4j.InlayHintParams;
+import org.eclipse.lsp4j.InlayHintWorkspaceCapabilities;
 import org.eclipse.lsp4j.InsertTextFormat;
 import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.LocationLink;
@@ -153,6 +154,7 @@ import org.eclipse.lsp4j.SelectionRangeParams;
 import org.eclipse.lsp4j.SemanticTokensCapabilities;
 import org.eclipse.lsp4j.SemanticTokensClientCapabilitiesRequests;
 import org.eclipse.lsp4j.SemanticTokensParams;
+import org.eclipse.lsp4j.SemanticTokensWorkspaceCapabilities;
 import org.eclipse.lsp4j.ServerCapabilities;
 import org.eclipse.lsp4j.ShowMessageRequestParams;
 import org.eclipse.lsp4j.SignatureHelpCapabilities;
@@ -3517,6 +3519,8 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
         true); // converted; resource operations are not declared: no file operations
     workspace.setWorkspaceEdit(edits);
     workspace.setSymbol(new SymbolCapabilities(kinds)); // no resolve support: ranges only
+    workspace.setInlayHint(new InlayHintWorkspaceCapabilities(true));
+    workspace.setSemanticTokens(new SemanticTokensWorkspaceCapabilities(true));
     caps.setWorkspace(workspace);
     var window = new WindowClientCapabilities();
     window.setWorkDoneProgress(
@@ -3841,6 +3845,7 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
 
     @Override
     public CompletableFuture<Void> refreshSemanticTokens() {
+      events.add(new Lsp.Refresh(language));
       return CompletableFuture.completedFuture(null);
     }
 
@@ -3851,6 +3856,7 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
 
     @Override
     public CompletableFuture<Void> refreshInlayHints() {
+      events.add(new Lsp.Refresh(language));
       return CompletableFuture.completedFuture(null);
     }
 

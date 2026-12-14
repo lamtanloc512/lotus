@@ -1,3 +1,4 @@
+#include <cstring>
 #include <algorithm>
 #include <iostream>
 #include <jni.h>
@@ -43,9 +44,16 @@ namespace jwm {
         void setVsyncMode(VSync v) override {
 
             if (_glXSwapIntervalEXT) {
-                _glXSwapIntervalEXT(fWindow->_windowManager.getDisplay(),
-                                    fWindow->_x11Window,
-                                    v);
+                Display* display = fWindow->_windowManager.getDisplay();
+                int interval = v;
+                // a negative interval (adaptive) is a BadValue without GLX_EXT_swap_control_tear
+                if (interval < 0) {
+                    const char* extensions = glXQueryExtensionsString(display, DefaultScreen(display));
+                    if (extensions == nullptr || strstr(extensions, "GLX_EXT_swap_control_tear") == nullptr) {
+                        interval = -interval;
+                    }
+                }
+                _glXSwapIntervalEXT(display, fWindow->_x11Window, interval);
             }
         }
 

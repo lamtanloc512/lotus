@@ -12,7 +12,7 @@ public record OpenProjectSettings(Path root) implements Request<Path> {
 
   /** What a new project settings file holds. */
   public static final String NEW =
-      "// Settings for this project, over your own. Only the settings Lotus Studio keeps per"
+      "// Settings for this project, over your own. Only the settings Lotuspad keeps per"
           + " project apply here.\n{\n}\n";
 
   public OpenProjectSettings {

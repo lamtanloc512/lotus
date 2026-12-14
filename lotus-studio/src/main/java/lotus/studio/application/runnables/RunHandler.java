@@ -70,7 +70,7 @@ public final class RunHandler implements Handler<RunMessage> {
     return Notify.show(
         s,
         Kit.Tone.INFO,
-        "Lotus Studio cannot tell how to run this",
+        "Lotuspad cannot tell how to run this",
         r.kind() == Runnables.Kind.MAIN
             ? "No build file or launcher was found for " + file.getFileName() + "."
             : "Tests need a build: Maven, Gradle, Cargo, go.mod, pytest or a package.json.");

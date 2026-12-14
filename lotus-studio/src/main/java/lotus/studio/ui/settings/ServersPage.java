@@ -37,7 +37,7 @@ final class ServersPage {
             k,
             "Install built-in servers automatically",
             "Java, Scala and Kotlin work with nothing installed: when one of their files opens and"
-                + " no server is found, Lotus Studio downloads one into ~/.lotus-studio/servers and"
+                + " no server is found, Lotuspad downloads one into ~/.lotus-studio/servers and"
                 + " starts it with its own Java.",
             k.toggle(
                 auto, new ServersMessage.SetAuto(!auto), "Install built-in servers automatically"));
@@ -81,7 +81,7 @@ final class ServersPage {
                             new PanelMessage.Ask(
                                 new Panel.Alert(
                                     "Remove this language server?",
-                                    "Its files are deleted; Lotus Studio fetches it again when you"
+                                    "Its files are deleted; Lotuspad fetches it again when you"
                                         + " ask.",
                                     "Remove",
                                     new ServersMessage.Remove(r.id()))))

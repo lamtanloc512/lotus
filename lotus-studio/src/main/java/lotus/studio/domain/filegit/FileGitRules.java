@@ -68,7 +68,7 @@ public final class FileGitRules {
     var link = Permalink.of(remote, commit, path.get(), lines.first() + 1, lines.last() + 1);
     if (link.isEmpty()) {
       return Result.err(
-          "No permalink for this host: Lotus Studio links to GitHub, GitLab and Bitbucket; "
+          "No permalink for this host: Lotuspad links to GitHub, GitLab and Bitbucket; "
               + remote
               + " is none of them");
     }

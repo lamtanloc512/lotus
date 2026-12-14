@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Lotuspad
+GenericName=Code Editor
+Comment=A code editor and coding-agent harness
+Exec=lotuspad %f
+Icon=lotuspad
+Terminal=false
+Categories=Development;IDE;TextEditor;
+Keywords=editor;agent;code;lsp;git;
+MimeType=inode/directory;text/plain;

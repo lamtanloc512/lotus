@@ -91,6 +91,7 @@ public final class Loop<S, M> implements AutoCloseable {
   private String last = "init";
   private volatile Fault stale;
   private Announcement announcement = Announcement.NONE;
+  private Consumer<String> copier = text -> {};
 
   private Loop(
       Program<S, M> program,
@@ -135,6 +136,14 @@ public final class Loop<S, M> implements AutoCloseable {
   /** The placed tree for the current state and viewport. */
   public Measured<M> measured() {
     return measured;
+  }
+
+  /**
+   * Has {@code copier} put the text of each {@link Cmd#copy} on the system clipboard, on the UI
+   * thread as the command starts; a loop with none drops them. Set by the host.
+   */
+  public void onCopy(Consumer<String> copier) {
+    this.copier = Objects.requireNonNull(copier, "copier");
   }
 
   /**
@@ -398,6 +407,10 @@ public final class Loop<S, M> implements AutoCloseable {
         announcement = announcement.then(text, how);
         continue;
       }
+      if (leaf instanceof Cmd.Copy<M>(var text)) {
+        copier.accept(text);
+        continue;
+      }
       if (leaf instanceof Cmd.After<M>(var delay, var message)) {
         if (executor == null) {
           timers.add(new Timer<>(clock + delay.toNanos() / 1e9, timersMade++, message));
@@ -456,6 +469,7 @@ public final class Loop<S, M> implements AutoCloseable {
       case Cmd.After<M> _ -> throw new IllegalStateException("delays are started by start()");
       case Cmd.Announce<M> _ ->
           throw new IllegalStateException("announcements are kept by start()");
+      case Cmd.Copy<M> _ -> throw new IllegalStateException("copies are made by start()");
       case Cmd.Stream<M>(var work, var done) -> {
         Result<Void> outcome;
         try {

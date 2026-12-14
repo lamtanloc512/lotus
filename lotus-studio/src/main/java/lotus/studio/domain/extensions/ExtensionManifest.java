@@ -187,9 +187,9 @@ public record ExtensionManifest(
       problems.add("lotus must be a range such as ^1.0.0: \"" + o.text("lotus").orElse("") + "\"");
     } else if (!api.get().accepts(API)) {
       problems.add(
-          "written for Lotus Studio's extension API "
+          "written for Lotuspad's extension API "
               + api.get()
-              + ", and this Lotus Studio offers "
+              + ", and this Lotuspad offers "
               + API);
     }
     var name = o.text("name").filter(s -> !s.isBlank()).orElse(id);

@@ -112,11 +112,31 @@ public final class AiSection {
    * one names it in the Model setting.
    */
   public static List<MenuEntry<Message>> modelChoices(Studio s) {
+    var p = Model.of(s.inUse()).provider();
+    return modelChoices(
+        s, s.settingsPage().flatMap(page -> page.ai().of(p)).map(Access::models).orElse(List.of()));
+  }
+
+  /**
+   * The rows of the composer's model menu: as {@link #modelChoices(Studio)} with the models {@code
+   * menu} holds, a line saying the provider is asked while it holds none.
+   */
+  public static List<MenuEntry<Message>> modelChoices(Studio s, ContextMenu.ComposerModel menu) {
+    var out = new ArrayList<MenuEntry<Message>>();
+    out.add(MenuEntry.header(Access.name(menu.provider())));
+    if (menu.listed().isEmpty()) {
+      out.add(
+          MenuEntry.<Message>item("Asking for its models…", new MenuMessage.Close())
+              .enabled(false));
+    }
+    out.addAll(modelChoices(s, menu.listed().orElse(List.of())));
+    return out;
+  }
+
+  private static List<MenuEntry<Message>> modelChoices(Studio s, List<String> listed) {
     var inUse = Model.of(s.inUse());
     var p = inUse.provider();
     var current = inUse.model();
-    var listed =
-        s.settingsPage().flatMap(page -> page.ai().of(p)).map(Access::models).orElse(List.of());
     var models = new LinkedHashSet<String>();
     if (Access.commandLine(p)) {
       models.add("");
@@ -198,7 +218,7 @@ public final class AiSection {
             said
                 + ". OpenCode's own server runs the agent with its own tools and signs in by"
                 + " itself, with your OpenCode Console account: the page opens in your browser,"
-                + " and Lotus Studio never sees the account's keys. OpenCode reads its own MCP"
+                + " and Lotuspad never sees the account's keys. OpenCode reads its own MCP"
                 + " servers and skills.",
             Actions.button(
                 k,

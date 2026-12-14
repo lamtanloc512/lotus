@@ -71,6 +71,37 @@ class CommandRegistryLawsTest {
     assertThat(registry.keys(keymap, c, state)).isEqualTo(expected);
   }
 
+  @Property(tries = 500)
+  void boundIsTheBindingsOfRegisteredCommandsInKeymapOrder(
+      @ForAll("registries") CommandRegistry<Integer, String> registry,
+      @ForAll("keymaps") Keymap keymap,
+      @ForAll("contexts") Context c) {
+    var expected = new ArrayList<CommandRegistry.Bound<Integer, String>>();
+    for (var b : keymap.bindings()) {
+      var command = registry.find(b.command());
+      if (b.context().equals(c) && command.isPresent()) {
+        expected.add(new CommandRegistry.Bound<>(b.keys().toString(), command.get()));
+      }
+    }
+    assertThat(registry.bound(keymap, c)).isEqualTo(expected);
+  }
+
+  @Property(tries = 300)
+  void findIsTheCommandOfThatIdWhicheverRegistryWasAskedBefore(
+      @ForAll("registries") CommandRegistry<Integer, String> a,
+      @ForAll("registries") CommandRegistry<Integer, String> b,
+      @ForAll("keymaps") Keymap keymap) {
+    for (var bind : keymap.bindings()) {
+      for (var registry : List.of(a, b, a)) {
+        var walked =
+            registry.commands().stream().filter(c -> c.id().equals(bind.command())).findFirst();
+        var found = registry.find(bind.command());
+        assertThat(found).isEqualTo(walked);
+        found.ifPresent(c -> assertThat(c).isSameAs(walked.get()));
+      }
+    }
+  }
+
   @Property(tries = 300)
   void unknownIdsAreProblems(
       @ForAll("registries") CommandRegistry<Integer, String> registry,

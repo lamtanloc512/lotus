@@ -13,5 +13,9 @@ module lotus.render {
   // Skija's own signatures name its geometry (Path.computeTightBounds gives a Rect), so the same
   requires transitive io.github.humbleui.types;
 
+  // the tests read the PNGs back with ImageIO; compile time only, so the language server's
+  // module view of them compiles too
+  requires static java.desktop;
+
   exports lotus.render;
 }

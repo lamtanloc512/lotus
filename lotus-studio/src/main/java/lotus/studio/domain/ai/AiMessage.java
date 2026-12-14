@@ -1,6 +1,8 @@
 package lotus.studio.domain.ai;
 
+import java.util.List;
 import lotus.agent.scope.AgentSettings;
+import lotus.api.Anchor;
 import lotus.api.Result;
 import lotus.studio.domain.Message;
 
@@ -52,4 +54,11 @@ public sealed interface AiMessage extends Message {
 
   /** Install {@code provider}'s program in a terminal tab, then ask again how it stands. */
   record Install(AgentSettings.Provider provider) implements AiMessage {}
+
+  /** Open the composer's menu of models at {@code at}, asking the provider for its list. */
+  record PickModel(Anchor at) implements AiMessage {}
+
+  /** The models {@code provider} offers, asked for the composer's menu, or why it could not say. */
+  record Offered(AgentSettings.Provider provider, Result<List<String>> models)
+      implements AiMessage {}
 }

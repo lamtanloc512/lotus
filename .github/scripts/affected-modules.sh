@@ -21,7 +21,7 @@ declare -A hit=()
 while IFS= read -r file; do
   case $file in
     */src/*) ;;
-    site/* | docs/* | spike/* | .claude/* | *.md | LICENSE | NOTICE | lotus-pad/packaging/* | .github/workflows/release.yml) continue ;;
+    site/* | docs/* | spike/* | .claude/* | *.md | LICENSE | NOTICE | lotus-pad/packaging/* | lotus-studio/packaging/* | .github/workflows/release.yml) continue ;;
   esac
   top=${file%%/*}
   if [[ $file == */* ]] && is_module "$top"; then

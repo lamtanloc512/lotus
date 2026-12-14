@@ -23,6 +23,13 @@ public sealed interface DiagnosticsMessage extends Message {
   /** Put the diagnostics on the clipboard. */
   record CopyAll() implements DiagnosticsMessage {}
 
+  /** The diagnostics gathered to copy, or why they could not be. */
+  record Gathered(Result<String> text) implements DiagnosticsMessage {
+    public Gathered {
+      java.util.Objects.requireNonNull(text, "text");
+    }
+  }
+
   /** The diagnostics were put on the clipboard, or could not be. */
   record Copied(Result<Boolean> outcome) implements DiagnosticsMessage {
     public Copied {

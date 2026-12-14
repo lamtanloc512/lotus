@@ -28,12 +28,12 @@ import lotus.kit.Type;
  * branch. A button opens its picker under itself: a field that filters as one types and a list that
  * ↑ ↓ walk, Enter chooses and Escape closes. The project picker lists the projects Lotuspad keeps
  * ({@link PadView#folders}), the open one checked, and Open Folder…; choosing one is {@link
- * Projects.Open}, as in the Projects panel. In a Git checkout, the worktree picker lists
- * that repository's worktrees and checks the active one. The branch picker lists the local branches
- * and the repository's other worktrees, read through {@link lotus.git.GitPort} when it opens;
- * choosing a branch is {@link GitPanel.Ask}, the Git page's switch, a branch checked out in another
- * worktree opens that worktree, and Create Branch… names a new one in the same field. State, update
- * and view are pure.
+ * Projects.Open}, as in the Projects panel. In a Git checkout, the worktree picker lists that
+ * repository's worktrees and checks the active one. The branch picker lists the local branches and
+ * the repository's other worktrees, read through {@link lotus.git.GitPort} when it opens; choosing
+ * a branch is {@link GitPanel.Ask}, the Git page's switch, a branch checked out in another worktree
+ * opens that worktree, and Create Branch… names a new one in the same field. State, update and view
+ * are pure.
  *
  * <p>Laws ({@code TitlePickersLawsTest}): {@link #filter} with no words keeps every item in order;
  * what it keeps is a subsequence of the items; each kept item has every word in its name; typing

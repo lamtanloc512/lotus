@@ -406,7 +406,7 @@ class StudioLspTest {
           assertThat(l.range()).isEqualTo(new TextRange(7, 16));
         });
     servers.definitions(List.of(at(other, 1, 6, 11)));
-    app.send(new LspMessage.CommandClicked(9, new Anchor(0, 0, 1000, 700))).settle();
+    app.send(new LspMessage.CommandClicked(13, new Anchor(0, 0, 1000, 700))).settle();
     until(app, s -> s.editors().shown().equals(Optional.of(other)));
   }
 
@@ -422,8 +422,22 @@ class StudioLspTest {
         List.of(
             new Lsp.DocLink(
                 new Lsp.Span(new Lsp.Pos(0, 7), new Lsp.Pos(0, 16)), other.toUri().toString())));
-    app.send(new LspMessage.CommandClicked(9, new Anchor(0, 0, 1000, 700))).settle();
+    app.send(new LspMessage.CommandClicked(13, new Anchor(0, 0, 1000, 700))).settle();
     until(app, s -> s.editors().shown().equals(Optional.of(other)));
+  }
+
+  @Test
+  void aCommandClickOnAnImportsPackageRevealsItsFolder() throws Exception {
+    var util = project.resolve("src/main/java/app/util");
+    Files.createDirectories(util);
+    Files.writeString(util.resolve("Tool.java"), "package app.util;\nclass Tool {}\n");
+    Files.writeString(main, "package app;\nimport app.util.Tool;\nclass Main {}\n");
+    var app = opened();
+    until(app, s -> s.quickOpen().index().map(i -> i.files().size() >= 2).orElse(false));
+    int onUtil = "package app;\nimport app.ut".length();
+    app.send(new LspMessage.CommandClicked(onUtil, new Anchor(0, 0, 1000, 700))).settle();
+    until(app, s -> s.folder().selected().equals(Optional.of(util)));
+    assertThat(app.state().editors().shown()).contains(main);
   }
 
   @Test

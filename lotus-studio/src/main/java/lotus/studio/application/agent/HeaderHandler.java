@@ -11,7 +11,7 @@ import lotus.kit.Kit;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
-import lotus.studio.application.files.CopyText;
+import lotus.studio.application.files.Copies;
 import lotus.studio.application.toasts.Notify;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
@@ -37,7 +37,7 @@ public final class HeaderHandler implements Handler<HeaderMessage> {
 
   @Override
   public Set<Class<? extends Request<?>>> asks() {
-    return Set.of(CopyText.class);
+    return Set.of();
   }
 
   @Override
@@ -66,7 +66,7 @@ public final class HeaderHandler implements Handler<HeaderMessage> {
             : Next.of(s, Requests.send(SessionHeader.open(rows.get(index))));
       }
       case HeaderMessage.CopyId(var id) ->
-          Next.of(s, Requests.ask(new CopyText(id), r -> new HeaderMessage.Copied(id, r)));
+          Next.of(s, Copies.copy(id, r -> new HeaderMessage.Copied(id, r)));
       case HeaderMessage.Copied(var id, var outcome) ->
           outcome.fold(
               copied -> Notify.show(s, Kit.Tone.SUCCESS, "Copied", id),

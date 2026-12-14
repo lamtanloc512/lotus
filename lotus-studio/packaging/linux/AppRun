@@ -1,0 +1,23 @@
+#!/bin/bash
+# Starts Lotuspad from its AppImage: Lotuspad.AppImage [folder | file] [--dark | --light].
+# The agent from a terminal: Lotuspad.AppImage agent [-C folder] [--mode m] [--yes] [--json] request…, or the
+# AppImage linked under the name lotus-agent:  ln -s ~/Applications/Lotuspad.AppImage ~/.local/bin/lotus-agent
+# Lotuspad keeps its own log at ~/.lotus-studio/studio.log; what the JVM says before it starts goes to
+# $XDG_STATE_HOME/lotuspad/launch.log when started from a menu.
+HERE="$(dirname "$(readlink -f "$0")")"
+case "$(basename "${ARGV0:-$0}")" in
+  lotus-agent*) exec "$HERE/usr/lib/lotuspad/bin/lotus-agent" "$@" ;;
+esac
+if [ "${1-}" = agent ]; then
+  shift
+  exec "$HERE/usr/lib/lotuspad/bin/lotus-agent" "$@"
+fi
+if [ ! -t 2 ]; then
+  LOGS="${XDG_STATE_HOME:-$HOME/.local/state}/lotuspad"
+  mkdir -p "$LOGS"
+  if [ -f "$LOGS/launch.log" ] && [ "$(wc -c <"$LOGS/launch.log")" -gt 5242880 ]; then
+    mv -f "$LOGS/launch.log" "$LOGS/launch.log.1"
+  fi
+  exec >>"$LOGS/launch.log" 2>&1
+fi
+exec "$HERE/usr/lib/lotuspad/bin/Lotuspad" "$@"

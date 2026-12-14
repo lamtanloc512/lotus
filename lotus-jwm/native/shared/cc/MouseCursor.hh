@@ -16,6 +16,7 @@ namespace jwm {
         RESIZE_WE     = 9,
         RESIZE_NESW   = 10,
         RESIZE_NWSE   = 11,
+        MOVE          = 12,
         // total enum count; keep this at the end
         COUNT,
     };
@@ -46,6 +47,8 @@ namespace jwm {
                 return "ResizeNESW";
             case MouseCursor::RESIZE_NWSE:
                 return "ResizeNWSE";
+            case MouseCursor::MOVE:
+                return "Move";
             default:
                 return "Unknown";
         }

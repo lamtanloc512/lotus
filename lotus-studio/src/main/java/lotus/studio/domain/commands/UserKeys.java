@@ -108,7 +108,7 @@ public record UserKeys(Optional<Path> file, Keymap keys, List<String> problems) 
   /** What a new key map file holds: how to write one, and a few rules to copy. */
   public static final String TEMPLATE =
       """
-      # Lotus Studio's key map: your keys over the defaults. Saving this file applies it.
+      # Lotuspad's key map: your keys over the defaults. Saving this file applies it.
       # One rule a line: keys = command, where keys are strokes separated by spaces (mod is Command on
       # macOS and Ctrl elsewhere; ctrl, alt, shift, cmd; two strokes make a sequence) and command is an id from the command palette's
       # list (Show Commands). "= -" takes a default key away. Rules before any [context] are in [app].
@@ -124,7 +124,7 @@ public record UserKeys(Optional<Path> file, Keymap keys, List<String> problems) 
    * one, then every rule ({@link #render}).
    */
   public static String defaults(Platform platform) {
-    return "# Lotus Studio's default key bindings, for reading: copy a line into your key map file"
+    return "# Lotuspad's default key bindings, for reading: copy a line into your key map file"
         + " (Settings \u25b8 Keymap) to change it.\n"
         + "# This file is written again each time it is opened.\n"
         + render(StudioCommands.keys(platform));

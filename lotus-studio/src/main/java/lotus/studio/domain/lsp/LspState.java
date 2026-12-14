@@ -34,6 +34,7 @@ import lotus.api.TextRange;
  * @param menu where the status bar's menu of the language servers hangs, while it is open
  * @param structure the folding ranges, Expand Selection's answer and the syntax trees (ADR 0120,
  *     ADR 0122)
+ * @param decorations the inlay hints and semantic colours of the open files (ADR 0139)
  */
 public record LspState(
     Map<Path, List<Lsp.Diagnostic>> problems,
@@ -54,7 +55,8 @@ public record LspState(
     Outline outline,
     Installs installs,
     Optional<Anchor> menu,
-    Structure structure) {
+    Structure structure,
+    Decorations decorations) {
 
   /** Nothing known yet. */
   public static final LspState NONE =
@@ -77,7 +79,8 @@ public record LspState(
           Outline.NONE,
           Installs.NONE,
           Optional.empty(),
-          Structure.NONE);
+          Structure.NONE,
+          Decorations.NONE);
 
   public LspState {
     problems = Map.copyOf(problems);
@@ -97,6 +100,7 @@ public record LspState(
     Objects.requireNonNull(installs, "installs");
     Objects.requireNonNull(menu, "menu");
     Objects.requireNonNull(structure, "structure");
+    Objects.requireNonNull(decorations, "decorations");
   }
 
   /**
@@ -206,7 +210,8 @@ public record LspState(
         outline,
         installs,
         menu,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState status(Map<String, String> st) {
@@ -229,7 +234,8 @@ public record LspState(
         outline,
         installs,
         menu,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState seq(long n) {
@@ -252,7 +258,8 @@ public record LspState(
         outline,
         installs,
         menu,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState told(Set<String> t) {
@@ -275,7 +282,8 @@ public record LspState(
         outline,
         installs,
         menu,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState reveal(Optional<Lsp.Location> r) {
@@ -298,7 +306,8 @@ public record LspState(
         outline,
         installs,
         menu,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState popup(Optional<Popup> p) {
@@ -321,7 +330,8 @@ public record LspState(
         outline,
         installs,
         menu,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState caretAt(Optional<Anchor> a) {
@@ -344,7 +354,8 @@ public record LspState(
         outline,
         installs,
         menu,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState typed(boolean t) {
@@ -367,13 +378,32 @@ public record LspState(
         outline,
         installs,
         menu,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState highlights(Optional<Highlights> h) {
     return new LspState(
-        problems, status, seq, told, reveal, popup, caretAt, typed, h, back, forward, link,
-        renaming, symbols, trust, outline, installs, menu, structure);
+        problems,
+        status,
+        seq,
+        told,
+        reveal,
+        popup,
+        caretAt,
+        typed,
+        h,
+        back,
+        forward,
+        link,
+        renaming,
+        symbols,
+        trust,
+        outline,
+        installs,
+        menu,
+        structure,
+        decorations);
   }
 
   public LspState history(List<Lsp.Location> b, List<Lsp.Location> f) {
@@ -396,7 +426,8 @@ public record LspState(
         outline,
         installs,
         menu,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState link(Optional<Link> l) {
@@ -419,7 +450,8 @@ public record LspState(
         outline,
         installs,
         menu,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState renaming(Optional<Renaming> r) {
@@ -442,7 +474,8 @@ public record LspState(
         outline,
         installs,
         menu,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState symbols(Optional<SymbolPicker> p) {
@@ -465,7 +498,8 @@ public record LspState(
         outline,
         installs,
         menu,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState trust(Trusting q) {
@@ -488,7 +522,8 @@ public record LspState(
         outline,
         installs,
         menu,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState outline(Outline o) {
@@ -511,7 +546,8 @@ public record LspState(
         o,
         installs,
         menu,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState installs(Installs i) {
@@ -534,7 +570,8 @@ public record LspState(
         outline,
         i,
         menu,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState menu(Optional<Anchor> at) {
@@ -557,7 +594,8 @@ public record LspState(
         outline,
         installs,
         at,
-        structure);
+        structure,
+        decorations);
   }
 
   public LspState structure(Structure x) {
@@ -580,6 +618,31 @@ public record LspState(
         outline,
         installs,
         menu,
+        x,
+        decorations);
+  }
+
+  public LspState decorations(Decorations x) {
+    return new LspState(
+        problems,
+        status,
+        seq,
+        told,
+        reveal,
+        popup,
+        caretAt,
+        typed,
+        highlights,
+        back,
+        forward,
+        link,
+        renaming,
+        symbols,
+        trust,
+        outline,
+        installs,
+        menu,
+        structure,
         x);
   }
 

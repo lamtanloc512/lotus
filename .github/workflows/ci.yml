@@ -21,6 +21,7 @@ on:
       - "LICENSE"
       - "NOTICE"
       - "lotus-pad/packaging/**"
+      - "lotus-studio/packaging/**"
       - ".github/workflows/release.yml"
   pull_request:
     paths-ignore:
@@ -32,6 +33,7 @@ on:
       - "LICENSE"
       - "NOTICE"
       - "lotus-pad/packaging/**"
+      - "lotus-studio/packaging/**"
       - ".github/workflows/release.yml"
 
 concurrency:

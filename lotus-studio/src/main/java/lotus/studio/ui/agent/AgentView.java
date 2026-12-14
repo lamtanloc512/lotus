@@ -35,22 +35,23 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.Calls;
+import lotus.studio.domain.agent.ChangeCounts;
 import lotus.studio.domain.agent.ContextUse;
+import lotus.studio.domain.agent.FilePreview;
+import lotus.studio.domain.agent.FilePreviewMessage;
 import lotus.studio.domain.agent.Panels;
 import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.agent.SessionHeader;
 import lotus.studio.domain.agent.Steps;
 import lotus.studio.domain.agent.Turns;
+import lotus.studio.domain.ai.AiMessage;
 import lotus.studio.domain.commands.Keymap;
-import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.markdown.Markdown;
 import lotus.studio.domain.markdown.Memo;
 import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.review.ReviewMessage;
-import lotus.studio.domain.settings.Setting;
-import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.window.WindowMessage;
 import lotus.studio.ui.markdown.MarkdownView;
 
@@ -875,9 +876,9 @@ public final class AgentView {
       int added = 0;
       int removed = 0;
       for (var p : paths) {
-        var n = s.changes().get(p).counts();
-        added += n[0];
-        removed += n[1];
+        var n = ChangeCounts.of(s.changes().get(p));
+        added += n.added();
+        removed += n.removed();
       }
       parts.add(
           ui.row(
@@ -906,7 +907,10 @@ public final class AgentView {
     return Optional.of(ui.row(parts).wraps().gap(t.space(1)).align(Align.CENTER));
   }
 
-  /** A file of a turn as a chip that opens it. */
+  /**
+   * A file of a turn as a chip that opens its diff beside the chat in the Agent view, or the file
+   * in the editor (ADR 0140).
+   */
   private static Node.Box<Message> fileChip(String path, Optional<Path> root, Kit<Message> k) {
     var t = k.theme();
     var name = path.contains("/") ? path.substring(path.lastIndexOf('/') + 1) : path;
@@ -919,7 +923,9 @@ public final class AgentView {
                     k.text(name, Type.SM).color(t.foreground()).noWrap()))
             .border(1, t.border())
             .tooltip(path);
-    return root.map(r -> chip.onPress(new EditorMessage.Open(r.resolve(path)))).orElse(chip);
+    return root.isPresent()
+        ? chip.onPress(new FilePreviewMessage.Open(path, FilePreview.Mode.DIFF))
+        : chip;
   }
 
   /** A quiet text button: an icon and a label in the muted colour. */
@@ -1093,6 +1099,21 @@ public final class AgentView {
     return card(ui.column(body), k).clip();
   }
 
+  /**
+   * The button of a call on a file that opens it beside the chat in the Agent view, or in the
+   * editor (ADR 0140); nothing for a call on no file.
+   */
+  private static Node<Message> opens(Session.Tool tool, Kit<Message> k) {
+    if (Calls.COMMANDS.contains(tool.name()) || tool.path().isBlank()) {
+      return k.ui().row();
+    }
+    return k.iconButton(
+        Icons.FILE,
+        (Message) new FilePreviewMessage.Open(tool.path(), FilePreview.Mode.FILE),
+        Kit.Size.XS,
+        "Open file");
+  }
+
   /** Whether a lone call's card shows its detail untouched: while it runs, waits or failed. */
   private static boolean openByDefault(Session.Tool tool) {
     return switch (tool.state()) {
@@ -1180,6 +1201,7 @@ public final class AgentView {
                       .color(t.foreground())
                       .width(0)
                       .grow(1),
+                  opens(tool, k),
                   k.iconButton(Icons.COPY, new AgentMessage.CopyCode(input), Kit.Size.XS))
               .gap(t.space(2))
               .align(Align.START)
@@ -1568,7 +1590,7 @@ public final class AgentView {
                 List.of(
                     chip(modelName(a.model()), k),
                     k.icon(Icons.CHEVRON_DOWN, 12).color(look.secondary())))
-            .onPress(new SettingsMessage.ShowAt(Setting.Section.MODEL));
+            .onPressAt(at -> (Message) new AiMessage.PickModel(at));
     var effort =
         k.item(
                 Kit.Size.DEFAULT,
@@ -1576,7 +1598,7 @@ public final class AgentView {
                 List.of(
                     chip(effortLabel(a.effort()), k),
                     k.icon(Icons.CHEVRON_DOWN, 12).color(look.secondary())))
-            .onPress(new SettingsMessage.ShowAt(Setting.Section.MODEL))
+            .onPressAt(at -> (Message) new MenuMessage.Show(new ContextMenu.ComposerEffort(), at))
             .giveUp(1)
             .clip();
     float cell = k.metrics(Kit.Size.DEFAULT).height();

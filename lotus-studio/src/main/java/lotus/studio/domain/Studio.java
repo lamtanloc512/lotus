@@ -202,7 +202,8 @@ public record Studio(
 
   /**
    * The look worn: what the settings name, Modern while a theme file is not read, in the UI font
-   * and at the UI font size the settings in use name ({@link #uiFonts}, {@code ui_font_size}).
+   * and at the UI font size the settings in use name ({@link #uiFonts}, {@code ui_font_size}). Law:
+   * while those are unchanged, the same instance, so its theme can key memos by identity.
    */
   public Look look() {
     var modern = Look.modern(systemDark);
@@ -213,8 +214,25 @@ public record Studio(
           case ThemeChoice.Imported i -> imported.orElse(modern);
         };
     var o = inUse().options();
-    return base.with(uiFonts(o.text("ui_font_family")), o.integer("ui_font_size") / 14f);
+    var fonts = uiFonts(o.text("ui_font_family"));
+    float scale = o.integer("ui_font_size") / 14f;
+    var w = worn;
+    if (w != null && w.base() == base && w.scale() == scale && w.fonts().equals(fonts)) {
+      return w.look();
+    }
+    var look = base.with(fonts, scale);
+    worn = new Worn(base, fonts, scale, look);
+    return look;
   }
+
+  /**
+   * The last look worn and what it was made from, so the same base, fonts and scale give the same
+   * {@link Look} and {@link lotus.kit.Theme} instances every frame: views keep what they drew by
+   * the theme's identity.
+   */
+  private record Worn(Look base, Fonts fonts, float scale, Look look) {}
+
+  private static volatile Worn worn;
 
   /**
    * The workbench's fonts for {@code ui_font_family} {@code family}: the system's for an empty one

@@ -119,6 +119,7 @@ final class JwmInput {
       case NOT_ALLOWED -> MouseCursor.NOT_ALLOWED;
       case CROSSHAIR -> MouseCursor.CROSSHAIR;
       case WAIT -> MouseCursor.WAIT;
+      case MOVE -> MouseCursor.MOVE;
     };
   }
 

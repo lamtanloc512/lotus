@@ -14,6 +14,7 @@ import lotus.kit.MenuEntry;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.diagnostics.DiagnosticsMessage;
 import lotus.studio.domain.lsp.CodeRules;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
@@ -126,7 +127,7 @@ public final class ServersBar {
 
   /**
    * The rows of the servers' menu: the folder, each server with what it says of itself, then
-   * restarting them all and the Settings page.
+   * restarting them all, the log and the Settings page.
    */
   static List<MenuEntry<Message>> entries(Studio s) {
     var out = new ArrayList<MenuEntry<Message>>();
@@ -157,6 +158,9 @@ public final class ServersBar {
     out.add(
         MenuEntry.<Message>item("Restart Language Servers", new LspMessage.Restart())
             .icon(Icons.REFRESH));
+    out.add(
+        MenuEntry.<Message>item("Open Log", new DiagnosticsMessage.OpenLog())
+            .icon(Icons.FILE_TEXT));
     out.add(
         MenuEntry.<Message>item("Language Servers…", new LspMessage.ShowServers())
             .icon(Icons.SETTINGS));

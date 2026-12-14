@@ -38,7 +38,7 @@ class CrewDeskTest {
   void aCallNoOneAnswersInTimeIsToldSoAndALateAnswerFindsNoOne() throws Exception {
     var inbox = new LinkedBlockingQueue<Message>();
     var desk = new CrewDesk(inbox::add, Duration.ofMillis(50), Duration.ofMillis(80));
-    assertThat(desk.bots("s1")).isEqualTo("Lotus Studio did not answer in time.");
+    assertThat(desk.bots("s1")).isEqualTo("Lotuspad did not answer in time.");
     assertThat(desk.saveBot("s1", Map.of("name", "x"))).startsWith("The user did not answer");
     var first = (BotsMessage.Asked) inbox.take();
     var second = (BotsMessage.Asked) inbox.take();

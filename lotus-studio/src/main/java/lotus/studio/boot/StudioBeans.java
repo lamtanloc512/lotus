@@ -1,10 +1,12 @@
 package lotus.studio.boot;
 
 import io.quarkus.arc.All;
+import io.quarkus.runtime.annotations.CommandLineArguments;
 import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.inject.Disposes;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.InstantSource;
@@ -131,7 +133,9 @@ final class StudioBeans {
   /**
    * A program from the settings on disk now; a new one each time it is asked for. The folder open
    * last is opened again by sending {@link FilesMessage.Open} through the dispatcher before the
-   * first frame, which brings back what was kept for it; with no folder, what was kept for none.
+   * first frame, which brings back what was kept for it; with no folder, what was kept for none. A
+   * folder named on the command line ({@link Launch}) is opened in its place, a file named there
+   * opens its folder and then itself.
    */
   @Produces
   @Dependent
@@ -140,8 +144,13 @@ final class StudioBeans {
       Dispatcher dispatcher,
       SettingsFile settings,
       ProjectsFile projects,
-      AgentPort agent) {
-    var loaded = Studio.initial(settings.load(), config.dark(), Platform.current());
+      AgentPort agent,
+      @CommandLineArguments String[] args) {
+    var launch = Launch.parse(args, Path.of("").toAbsolutePath());
+    var file = launch.target().filter(Files::isRegularFile);
+    var named = launch.target().filter(Files::isDirectory).or(() -> file.map(Path::getParent));
+    var loaded =
+        Studio.initial(settings.load(), launch.dark().orElse(config.dark()), Platform.current());
     var model = Model.of(loaded.settings());
     loaded = loaded.agent(loaded.agent().model(model.model(), model.effort()).ready(agent.ready()));
     var home = Path.of(System.getProperty("user.home")).toAbsolutePath().normalize();
@@ -149,11 +158,15 @@ final class StudioBeans {
     var start =
         Next.<Studio, Message>of(
             initial, theme(initial).combine(Requests.send(new BotsMessage.Load())));
-    for (var folder : initial.settings().folder().stream().toList()) {
+    for (var folder : named.or(() -> initial.settings().folder()).stream().toList()) {
       var opened = dispatcher.update(start.state(), new FilesMessage.Open(folder));
       start = Next.of(opened.state(), start.cmd().combine(opened.cmd()));
     }
-    if (initial.settings().folder().isEmpty()) {
+    for (var f : file.stream().toList()) {
+      start =
+          Next.of(start.state(), start.cmd().combine(Requests.send(new FilesMessage.Select(f))));
+    }
+    if (named.isEmpty() && initial.settings().folder().isEmpty()) {
       start =
           Next.of(
               start.state(),

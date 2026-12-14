@@ -119,6 +119,9 @@ public sealed interface LspMessage extends Message {
   /** The command key was held and the text pressed at {@code index}: Go to Definition there. */
   record CommandClicked(int index, Anchor at) implements LspMessage {}
 
+  /** The folder of package {@code name} in the JDK's sources, looked for, or why it was not. */
+  record PackageFound(String name, Result<Optional<Path>> folder) implements LspMessage {}
+
   /**
    * Where the import path {@code path} command-clicked at {@code at} of {@code file} leads, as the
    * servers found.

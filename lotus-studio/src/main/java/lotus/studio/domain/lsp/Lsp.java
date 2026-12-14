@@ -320,7 +320,19 @@ public final class Lsp {
   }
 
   /** What a server reports on its own. */
-  public sealed interface Event permits Diagnostics, Status, ApplyEdit, Notice, Untrusted {}
+  public sealed interface Event
+      permits Diagnostics, Status, ApplyEdit, Notice, Untrusted, Refresh {}
+
+  /**
+   * The server for {@code language} says its inlay hints or semantic tokens changed ({@code
+   * workspace/inlayHint/refresh}, {@code workspace/semanticTokens/refresh}): what was asked of it
+   * is asked again.
+   */
+  public record Refresh(String language) implements Event {
+    public Refresh {
+      Objects.requireNonNull(language, "language");
+    }
+  }
 
   /** The problems in {@code file} now (an empty list clears them). */
   public record Diagnostics(Path file, List<Diagnostic> diagnostics) implements Event {

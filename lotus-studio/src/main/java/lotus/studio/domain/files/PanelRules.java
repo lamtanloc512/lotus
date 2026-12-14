@@ -148,6 +148,21 @@ public final class PanelRules {
    * {@code f} itself when {@code path} is not inside the root.
    */
   public static Folder revealed(Folder f, Path path) {
+    var jdk = jdkHolding(f, path);
+    if (jdk.isPresent()) {
+      var open = new HashSet<>(f.open());
+      for (var p = path.getParent(); p != null; p = p.getParent()) {
+        open.add(p);
+        if (p.equals(jdk.get())) {
+          break;
+        }
+      }
+      var heading = new Shelf.Heading(f.root().get()).id();
+      var revealed = f.open(open).selected(Optional.of(path));
+      return f.facts().shelves().contains(heading)
+          ? revealed
+          : revealed.facts(revealed.facts().toggled(heading));
+    }
     if (f.root().isEmpty() || !path.startsWith(f.root().get()) || path.equals(f.root().get())) {
       return f;
     }
@@ -177,6 +192,18 @@ public final class PanelRules {
   /** The folders {@link #revealed} unfolds to show {@code path} that are not listed yet. */
   public static List<Path> unlisted(Folder f, Path path) {
     var out = new ArrayList<Path>();
+    var jdk = jdkHolding(f, path);
+    if (jdk.isPresent()) {
+      for (var p = path.getParent(); p != null; p = p.getParent()) {
+        if (!f.listed().containsKey(p)) {
+          out.add(p);
+        }
+        if (p.equals(jdk.get())) {
+          break;
+        }
+      }
+      return out;
+    }
     if (f.root().isEmpty() || !path.startsWith(f.root().get())) {
       return out;
     }
@@ -221,5 +248,20 @@ public final class PanelRules {
         .map(r -> r.relativize(path).toString())
         .map(r -> r.isEmpty() ? "." : r)
         .orElse(path.toString());
+  }
+
+  /**
+   * The root of the JDK's sources when {@code path} lies inside them, below their root, with a
+   * folder open: where {@link #revealed} shows it under External Libraries.
+   */
+  private static Optional<Path> jdkHolding(Folder f, Path path) {
+    return f.root().isPresent()
+        ? f.facts()
+            .jdk()
+            .found()
+            .map(Jdk::zip)
+            .filter(z -> z.getFileSystem() == path.getFileSystem() && path.startsWith(z))
+            .filter(z -> !path.equals(z))
+        : Optional.empty();
   }
 }

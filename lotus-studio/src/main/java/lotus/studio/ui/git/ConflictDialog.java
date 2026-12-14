@@ -21,6 +21,7 @@ import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.ChangeCounts;
 import lotus.studio.domain.git.ConflictView;
 import lotus.studio.domain.merges.MergesMessage;
 import lotus.studio.domain.syntax.Languages;
@@ -73,11 +74,11 @@ public final class ConflictDialog {
     var t = k.theme();
     var change = v.change();
     var path = change.path();
-    var n = change.counts();
+    var n = ChangeCounts.of(change);
     Node<Message> badge =
         ui.row(
-                k.text("+" + n[0], Type.SM).color(t.success()),
-                k.text("−" + n[1], Type.SM).color(t.destructive()))
+                k.text("+" + n.added(), Type.SM).color(t.success()),
+                k.text("−" + n.removed(), Type.SM).color(t.destructive()))
             .gap(t.space(1.5f));
     var summary =
         ui.row(

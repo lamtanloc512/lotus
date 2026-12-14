@@ -1,6 +1,7 @@
 package lotus.studio.application.ai;
 
 import jakarta.inject.Singleton;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -18,9 +19,11 @@ import lotus.studio.application.toasts.Notify;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.ai.Access;
 import lotus.studio.domain.ai.AiMessage;
 import lotus.studio.domain.lsp.LspMessage;
+import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.settings.SettingsPage;
 import lotus.studio.domain.terminal.TerminalMessage;
@@ -50,7 +53,8 @@ public final class AiHandler implements Handler<AiMessage> {
         ForgetApiKey.class,
         ModelReady.class,
         StartOpenCodeSignIn.class,
-        FinishOpenCodeSignIn.class);
+        FinishOpenCodeSignIn.class,
+        OfferedModels.class);
   }
 
   @Override
@@ -110,6 +114,26 @@ public final class AiHandler implements Handler<AiMessage> {
                       inTerminal(
                           "Add a provider to OpenCode",
                           Access.signIn(AgentSettings.Provider.OPENCODE))));
+      case AiMessage.PickModel(var at) -> {
+        var p = Model.of(s.inUse()).provider();
+        var menu = new ContextMenu(at, new ContextMenu.ComposerModel(p, Optional.empty()));
+        yield Next.of(
+            s.menu(Optional.of(menu)),
+            Requests.ask(new OfferedModels(p), r -> new AiMessage.Offered(p, r)));
+      }
+      case AiMessage.Offered(var p, var models) ->
+          Next.of(
+              s.menu()
+                  .filter(
+                      m -> m.target() instanceof ContextMenu.ComposerModel c && c.provider() == p)
+                  .map(m ->
+                      s.menu(
+                          Optional.of(
+                              new ContextMenu(
+                                  m.at(),
+                                  new ContextMenu.ComposerModel(
+                                      p, Optional.of(models.fold(x -> x, e -> List.of())))))))
+                  .orElse(s));
       case AiMessage.OpenCodeStarted(var r) -> started(s, r);
       case AiMessage.OpenCodeEnded(var r) -> ended(s, r);
     };

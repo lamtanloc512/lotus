@@ -97,6 +97,16 @@ public record Keystroke(KeyCode key, Set<Modifier> modifiers) {
   }
 
   /**
+   * {@code true} if this keystroke is a shortcut on {@code platform}, never typed text: Control or
+   * Command held, or Alt off macOS (ADR 0138). On macOS Option types characters ({@code ⌥C} is
+   * {@code ç}); on Linux and Windows Alt types nothing, AltGr being a key of its own there (or
+   * Control and Alt together on Windows).
+   */
+  public boolean isShortcut(Platform platform) {
+    return isShortcut() || platform != Platform.MAC && has(Modifier.ALT);
+  }
+
+  /**
    * This keystroke as users see it on {@code platform}: {@code ⇧⌘K} on macOS, {@code Ctrl+Shift+K}
    * elsewhere.
    */

@@ -105,6 +105,7 @@ public final class LspRules {
       case Lsp.Notice n -> s;
       case Lsp.Untrusted u -> s;
       case Lsp.ApplyEdit a -> s;
+      case Lsp.Refresh r -> s.decorations(s.decorations().stale());
     };
   }
 

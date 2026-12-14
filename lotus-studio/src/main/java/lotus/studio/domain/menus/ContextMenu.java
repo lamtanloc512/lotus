@@ -1,7 +1,10 @@
 package lotus.studio.domain.menus;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import lotus.agent.scope.AgentSettings;
 import lotus.api.Anchor;
 import lotus.studio.domain.agent.SessionHeader;
 
@@ -109,6 +112,22 @@ public record ContextMenu(Anchor at, Target target) {
    * Settings › AI; picking one names it in the Model setting.
    */
   public record ModelChoice() implements Target {}
+
+  /**
+   * The models the composer's model chip offers: those {@code provider} listed once asked, empty
+   * while it is being asked (the suggested ones and the one in use shown meanwhile); picking one
+   * names it in the Model setting.
+   */
+  public record ComposerModel(AgentSettings.Provider provider, Optional<List<String>> listed)
+      implements Target {
+    public ComposerModel {
+      Objects.requireNonNull(provider, "provider");
+      listed = listed.map(List::copyOf);
+    }
+  }
+
+  /** The efforts the composer's effort chip offers, those the provider takes. */
+  public record ComposerEffort() implements Target {}
 
   /**
    * What the open folder needs before it builds and the JDKs to build with, from the status bar's

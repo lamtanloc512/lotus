@@ -193,6 +193,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     this.scale = window.getScreen().getScale();
     Startup.mark("window made");
     this.loop = Loop.background(program, options.size(), text, this::wake);
+    loop.onCopy(
+        copied -> App.runOnUIThread(() -> Clipboard.set(ClipboardEntry.makePlainText(copied))));
     Startup.mark("program started");
     this.watchdog = Watchdog.start();
     this.trace = MetalLayer.LOG ? new FrameTrace(watchdog) : null;

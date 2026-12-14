@@ -14,7 +14,8 @@ public enum MouseCursor {
   RESIZE_NS,
   RESIZE_WE,
   RESIZE_NESW,
-  RESIZE_NWSE;
+  RESIZE_NWSE,
+  MOVE;
 
   @ApiStatus.Internal public static final MouseCursor[] _values = values();
 
