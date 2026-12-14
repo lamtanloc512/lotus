@@ -1,0 +1,282 @@
+package lotus.studio.domain.lsp;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import lotus.api.Delta;
+import lotus.api.Rope;
+import lotus.studio.domain.settings.Options;
+
+/**
+ * What the language servers add to the shown text besides its problems and its structure (ADR
+ * 0139): inlay hints ({@code textDocument/inlayHint}), drawn inside the lines, and semantic tokens
+ * ({@code textDocument/semanticTokens/full}), whose names are painted over the highlighter's
+ * colours in the syntax theme's colour for their TextMate scope ({@link #scope}). Value type.
+ *
+ * <p>They follow the editor as the folding ranges do: once the shown text rests ({@link #REST}) and
+ * the answers are not for it, the server is asked again, both questions in one request. Meanwhile
+ * the last answers stay, carried through each edit ({@link Entry#moved}). An answer for a text that
+ * is no longer the one asked about is dropped. A server still loading that answers with nothing is
+ * asked again a little later ({@link #RETRY}). With both settings off ({@link Flags#asks}) nothing
+ * is asked.
+ *
+ * @param docs each open document's answers, by file
+ */
+public record Decorations(Map<Path, Decorations.Entry> docs) {
+
+  /** How long the text must rest before it is asked about. */
+  public static final Duration REST = Duration.ofMillis(300);
+
+  /**
+   * How long to wait before asking again a server that is still loading and answered with nothing.
+   */
+  public static final Duration RETRY = Duration.ofSeconds(2);
+
+  /** Nothing asked yet. */
+  public static final Decorations NONE = new Decorations(Map.of());
+
+  public Decorations {
+    docs = Map.copyOf(docs);
+  }
+
+  /**
+   * A hint placed in a text.
+   *
+   * @param at the index it stands before
+   * @param hint what the server said
+   */
+  public record Placed(int at, Lsp.Hint hint) {
+    public Placed {
+      Objects.requireNonNull(hint, "hint");
+    }
+  }
+
+  /**
+   * A name a server classed, placed in a text.
+   *
+   * @param start where it starts
+   * @param end where it ends
+   * @param scope its TextMate scope ({@link #scope})
+   */
+  public record Mark(int start, int end, String scope) {
+    public Mark {
+      Objects.requireNonNull(scope, "scope");
+    }
+  }
+
+  /**
+   * What the server answered, before it is placed in a text.
+   *
+   * @param hints the inlay hints, in no set order
+   * @param tokens the classed names, in document order
+   */
+  public record Answer(List<Lsp.Hint> hints, List<Lsp.Token> tokens) {
+    public Answer {
+      hints = List.copyOf(hints);
+      tokens = List.copyOf(tokens);
+    }
+
+    public boolean isEmpty() {
+      return hints.isEmpty() && tokens.isEmpty();
+    }
+  }
+
+  /**
+   * Which of the settings are on: {@code inlay_hints.enabled}, {@code semantic_tokens.enabled} and
+   * the three kinds of hints shown.
+   *
+   * @param hints whether inlay hints are shown
+   * @param tokens whether names are coloured from the server
+   * @param types whether type hints are shown
+   * @param parameters whether parameter hints are shown
+   * @param others whether hints of other kinds are shown
+   */
+  public record Flags(
+      boolean hints, boolean tokens, boolean types, boolean parameters, boolean others) {
+
+    /** The flags {@code o} sets. */
+    public static Flags of(Options o) {
+      return new Flags(
+          o.bool("inlay_hints.enabled"),
+          o.bool("semantic_tokens.enabled"),
+          o.bool("inlay_hints.show_type_hints"),
+          o.bool("inlay_hints.show_parameter_hints"),
+          o.bool("inlay_hints.show_other_hints"));
+    }
+
+    /** Whether the server is asked at all. */
+    public boolean asks() {
+      return hints || tokens;
+    }
+
+    /** Whether a hint of {@code kind} is shown. */
+    public boolean shows(Lsp.HintKind kind) {
+      return hints
+          && switch (kind) {
+            case TYPE -> types;
+            case PARAMETER -> parameters;
+            case OTHER -> others;
+          };
+    }
+  }
+
+  /**
+   * One document's answers.
+   *
+   * @param text the text {@code hints} and {@code marks} are placed in
+   * @param fresh whether the answers were made for {@code text} (else they were carried through
+   *     edits)
+   * @param asking the text a question is waiting for, if one is
+   * @param hints the inlay hints, by index
+   * @param marks the classed names, sorted, not overlapping
+   */
+  public record Entry(
+      Rope text, boolean fresh, Optional<Rope> asking, List<Placed> hints, List<Mark> marks) {
+    public Entry {
+      Objects.requireNonNull(text, "text");
+      Objects.requireNonNull(asking, "asking");
+      hints = List.copyOf(hints);
+      marks = List.copyOf(marks);
+    }
+
+    /** Nothing known of {@code text}. */
+    public static Entry empty(Rope text) {
+      return new Entry(text, false, Optional.empty(), List.of(), List.of());
+    }
+
+    public Entry asking(Optional<Rope> a) {
+      return new Entry(text, fresh, a, hints, marks);
+    }
+
+    /** These answers, fresh again for their text and asking nothing (a failed question). */
+    public Entry settled() {
+      return new Entry(text, true, Optional.empty(), hints, marks);
+    }
+
+    /**
+     * The answers carried to {@code after}, an edit of {@code text}: a hint inside or at the edges
+     * of what the edit replaced, and a mark that touches it, are dropped; what follows moves with
+     * the text. Not fresh unless the text is equal. Laws ({@code DecorationsLawsTest}): every hint
+     * and mark kept is over the same characters as before; a text that did not change keeps them
+     * all.
+     */
+    public Entry moved(Rope after) {
+      if (after == text) {
+        return this;
+      }
+      var delta = Delta.diff(text, after);
+      if (delta.isIdentity()) {
+        return new Entry(after, fresh, asking, hints, marks);
+      }
+      var r = delta.replacements().getFirst();
+      int shift = r.text().length() - (r.to() - r.from());
+      var keptHints = new ArrayList<Placed>(hints.size());
+      for (var h : hints) {
+        if (h.at() < r.from()) {
+          keptHints.add(h);
+        } else if (h.at() > r.to()) {
+          keptHints.add(new Placed(h.at() + shift, h.hint()));
+        }
+      }
+      var keptMarks = new ArrayList<Mark>(marks.size());
+      for (var k : marks) {
+        if (k.end() < r.from()) {
+          keptMarks.add(k);
+        } else if (k.start() > r.to()) {
+          keptMarks.add(new Mark(k.start() + shift, k.end() + shift, k.scope()));
+        }
+      }
+      return new Entry(after, false, asking, keptHints, keptMarks);
+    }
+  }
+
+  /** The entry of {@code file}, if one is kept. */
+  public Optional<Entry> of(Path file) {
+    return Optional.ofNullable(docs.get(file));
+  }
+
+  /** With {@code file}'s entry; documents no longer open ({@code open}) are dropped. */
+  public Decorations with(Path file, Entry e, Set<Path> open) {
+    var next = new HashMap<Path, Entry>();
+    for (var x : docs.entrySet()) {
+      if (open.contains(x.getKey())) {
+        next.put(x.getKey(), x.getValue());
+      }
+    }
+    next.put(file, e);
+    return new Decorations(next);
+  }
+
+  /** The whole of {@code text} as the server counts it. Pure. */
+  public static Lsp.Span whole(Rope text) {
+    return new Lsp.Span(new Lsp.Pos(0, 0), Lsp.posInLines(text, text.length()));
+  }
+
+  /**
+   * {@code answer} placed in {@code text}, a document's text whose lines end with {@code \n} alone.
+   * Hints past the text are dropped, tokens of a type with no scope too; marks are cut to their
+   * line and keep their order, none overlapping the one before. Pure.
+   */
+  public static Entry placed(Rope text, Answer answer) {
+    var hints = new ArrayList<Placed>(answer.hints().size());
+    for (var h : answer.hints()) {
+      if (h.at().line() < text.lineCount()) {
+        hints.add(new Placed(Lsp.indexInLines(text, h.at()), h));
+      }
+    }
+    hints.sort(Comparator.comparingInt(Placed::at));
+    var marks = new ArrayList<Mark>(answer.tokens().size());
+    int reached = 0;
+    for (var t : answer.tokens()) {
+      var scope = scope(t.type(), t.modifiers());
+      if (scope.isEmpty() || t.line() >= text.lineCount() || t.length() == 0) {
+        continue;
+      }
+      int start = Math.max(reached, Lsp.indexInLines(text, new Lsp.Pos(t.line(), t.character())));
+      int end = Math.min(start + t.length(), text.lineEnd(t.line()));
+      if (end > start) {
+        marks.add(new Mark(start, end, scope.get()));
+        reached = end;
+      }
+    }
+    return new Entry(text, true, Optional.empty(), hints, marks);
+  }
+
+  /**
+   * The TextMate scope a token of {@code type} with {@code modifiers} is coloured as; empty for
+   * what the highlighter colours itself (keywords, comments, strings, numbers, operators) and for a
+   * type it does not know. Pure.
+   */
+  public static Optional<String> scope(String type, List<String> modifiers) {
+    boolean constant = modifiers.contains("readonly");
+    return Optional.ofNullable(
+        switch (type) {
+          case "namespace" -> "entity.name.namespace";
+          case "type" -> "entity.name.type";
+          case "class" -> "entity.name.type.class";
+          case "enum" -> "entity.name.type.enum";
+          case "interface" -> "entity.name.type.interface";
+          case "struct" -> "entity.name.type.struct";
+          case "typeParameter" -> "entity.name.type.parameter";
+          case "parameter" -> "variable.parameter";
+          case "variable" -> constant ? "variable.other.constant" : "variable.other.readwrite";
+          case "property" ->
+              constant ? "variable.other.constant.property" : "variable.other.property";
+          case "enumMember" -> "variable.other.enummember";
+          case "event" -> "variable.other.event";
+          case "function" -> "entity.name.function";
+          case "method" -> "entity.name.function.member";
+          case "macro" -> "entity.name.function.preprocessor";
+          case "decorator" -> "entity.name.function.decorator";
+          case "label" -> "entity.name.label";
+          default -> null;
+        });
+  }
+}

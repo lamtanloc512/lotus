@@ -25,6 +25,7 @@ import lotus.studio.domain.syntax.Languages;
 import lotus.studio.domain.workspace.WorkspaceMessage;
 import lotus.studio.ui.git.GitMarks;
 import lotus.studio.ui.lsp.CodeView;
+import lotus.studio.ui.lsp.DecorView;
 import lotus.studio.ui.lsp.ReferencesView;
 import lotus.studio.ui.lsp.StructureView;
 import lotus.studio.ui.merges.MergeMarks;
@@ -185,7 +186,8 @@ public final class EditorView {
    * instance for one language and look ({@link Languages#highlighter}), so the editor keeps the
    * lines it highlighted while the text is typed in. With {@code tree_sitter} on, a language with a
    * grammar is coloured from its syntax tree over that lexer ({@link TreeHighlights}). It folds and
-   * grows its selection by the server's or the tree's ranges ({@link StructureView}).
+   * grows its selection by the server's or the tree's ranges ({@link StructureView}), and shows its
+   * server's inlay hints and semantic colours ({@link DecorView}).
    */
   private static Node<Message> code(
       Tab.Doc d, Studio s, Kit<Message> k, boolean focused, UnaryOperator<Message> via) {
@@ -262,6 +264,7 @@ public final class EditorView {
               "restore:" + restore.token());
     }
     editor = StructureView.decorate(CodeView.decorate(editor, s, d, t, focused), s, d, via);
+    editor = DecorView.decorate(editor, s, d, prefs.options(), syntax, ink);
     if (focused) {
       editor =
           FindBarView.decorate(GitMarks.hunks(GitMarks.blame(editor, s, d, t), s, d, t), s, d, k);

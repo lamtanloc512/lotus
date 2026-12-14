@@ -56,6 +56,8 @@ class FakeLanguages implements LanguagePort {
   private volatile List<Lsp.Folding> folds = List.of();
   private volatile List<List<Lsp.Span>> selections = List.of();
   private final List<String> structure = new ArrayList<>();
+  private volatile List<Lsp.Hint> hints = List.of();
+  private volatile List<Lsp.Token> tokens = List.of();
 
   /** Forgets what the last test set and was told. */
   public synchronized void reset() {
@@ -81,11 +83,19 @@ class FakeLanguages implements LanguagePort {
     folds = List.of();
     selections = List.of();
     structure.clear();
+    hints = List.of();
+    tokens = List.of();
   }
 
   /** The folding ranges it gives from now on. */
   public void folds(List<Lsp.Folding> f) {
     folds = List.copyOf(f);
+  }
+
+  /** The inlay hints and semantic tokens it gives from now on. */
+  public void decor(List<Lsp.Hint> h, List<Lsp.Token> t) {
+    hints = List.copyOf(h);
+    tokens = List.copyOf(t);
   }
 
   /** The selection ranges it gives for the first place asked, from now on. */
@@ -94,8 +104,8 @@ class FakeLanguages implements LanguagePort {
   }
 
   /**
-   * The folding and selection ranges asked, in order: {@code folds a.java}, {@code selection a.java
-   * 0:11}.
+   * The folding ranges, selection ranges, inlay hints and semantic tokens asked, in order: {@code
+   * folds a.java}, {@code selection a.java 0:11}, {@code hints a.java}, {@code tokens a.java}.
    */
   public synchronized List<String> structure() {
     return List.copyOf(structure);
@@ -324,6 +334,18 @@ class FakeLanguages implements LanguagePort {
   public synchronized List<Lsp.Folding> foldingRanges(Path file) {
     structure.add("folds " + file.getFileName());
     return folds;
+  }
+
+  @Override
+  public synchronized List<Lsp.Hint> inlayHints(Path file, Lsp.Span span) {
+    structure.add("hints " + file.getFileName());
+    return hints;
+  }
+
+  @Override
+  public synchronized List<Lsp.Token> semanticTokens(Path file) {
+    structure.add("tokens " + file.getFileName());
+    return tokens;
   }
 
   @Override
