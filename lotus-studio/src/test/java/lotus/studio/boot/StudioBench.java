@@ -9,7 +9,9 @@ import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
@@ -21,11 +23,15 @@ import lotus.api.Result;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.studio.application.Inbox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.TrajectoryFixtures;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.lsp.Decorations;
+import lotus.studio.domain.lsp.Lsp;
+import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.window.WindowMessage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +57,8 @@ class StudioBench {
   private static final int STEPS = 300;
 
   @Inject Instance<Program<Studio, Message>> programs;
+  @Inject FakeLanguages servers;
+  @Inject Inbox inbox;
 
   private Path root;
 
@@ -92,6 +100,58 @@ class StudioBench {
       report("type, " + lines + " lines", app, i -> app.type(i % 2 == 0 ? "x" : " "));
       report("hover, " + lines + " lines", app, i -> app.hover(600 + i % 200, 300 + i % 150));
     }
+  }
+
+  /**
+   * The editor of a 3,000-line Java file whose server gave 2,000 inlay hints and 1,500 classed
+   * names (ADR 0139), with the decorations on and then off, so the two can be compared.
+   */
+  @Test
+  void decoratedEditorSteps() throws Exception {
+    int lines = 3000;
+    var file = root.resolve("Decor.java");
+    Files.writeString(file, javaFile(lines));
+    var hints = new ArrayList<Lsp.Hint>();
+    var tokens = new ArrayList<Lsp.Token>();
+    for (int i = 0; i < lines; i++) {
+      int line = i + 3;
+      int open = ("  int field" + i + " = compute(").length();
+      if (hints.size() < 2000) {
+        hints.add(new Lsp.Hint(new Lsp.Pos(line, open), "a:", Lsp.HintKind.PARAMETER, false, true));
+      }
+      if (i % 2 == 0) {
+        tokens.add(new Lsp.Token(line, 6, ("field" + i).length(), "property", List.of()));
+        tokens.add(new Lsp.Token(line, open - 8, 7, "method", List.of()));
+      }
+    }
+    servers.reset();
+    servers.decor(hints, tokens);
+    for (boolean on : new boolean[] {false, true, false, true}) {
+      var app = start();
+      servers.report(Lsp.Status.ready("java", "JDT LS"));
+      var deadline = System.nanoTime() + 10_000_000_000L;
+      while (!app.state().lsp().status().containsKey("java") && System.nanoTime() < deadline) {
+        inbox.drain().forEach(app::send);
+        app.settle();
+        Thread.sleep(10);
+      }
+      app.send(new SettingsMessage.Set("inlay_hints.enabled", String.valueOf(on)))
+          .send(new SettingsMessage.Set("semantic_tokens.enabled", String.valueOf(on)))
+          .send(new FilesMessage.Select(file))
+          .settle()
+          .advance(Decorations.REST)
+          .settle();
+      var e = app.state().lsp().decorations().of(file);
+      if (on && (e.isEmpty() || e.get().hints().size() < 2000)) {
+        throw new IllegalStateException("no decorations: " + e);
+      }
+      app.click(900, 400).settle();
+      var mode = on ? "decor on" : "decor off";
+      report("caret down, " + mode, app, i -> app.key(i % 2 == 0 ? "down" : "up"));
+      report("type, " + mode, app, i -> app.type(i % 2 == 0 ? "x" : " "));
+      report("hover, " + mode, app, i -> app.hover(600 + i % 200, 300 + i % 150));
+    }
+    servers.reset();
   }
 
   private Headless<Studio, Message> start() {
