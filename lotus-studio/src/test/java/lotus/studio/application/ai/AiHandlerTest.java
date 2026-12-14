@@ -3,27 +3,34 @@ package lotus.studio.application.ai;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Optional;
 import lotus.agent.opencode.SignIn;
 import lotus.agent.scope.AgentSettings.Provider;
+import lotus.api.Anchor;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Result;
 import lotus.kit.Kit;
+import lotus.kit.MenuEntry;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
 import lotus.studio.application.agent.ModelReady;
 import lotus.studio.application.settings.SettingsHandler;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.Efforts;
 import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.ai.Access;
 import lotus.studio.domain.ai.AiMessage;
 import lotus.studio.domain.lsp.LspMessage;
+import lotus.studio.domain.menus.ContextMenu;
+import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.settings.Setting;
 import lotus.studio.domain.settings.Settings;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.terminal.TerminalMessage;
+import lotus.studio.ui.menus.MenuView;
 import net.jqwik.api.Example;
 
 /**
@@ -61,6 +68,68 @@ class AiHandlerTest {
     var settings = new SettingsHandler();
     var open = settings.update(s, new SettingsMessage.Show()).state();
     return settings.update(open, new SettingsMessage.Pick(Setting.Section.MODEL)).state();
+  }
+
+  @Example
+  void theComposersModelChipOpensItsMenuAtOnceAndFillsItWhenTheProviderAnswers() {
+    var at = new Anchor(10, 20, 30, 40);
+    var opened = handler.update(start, new AiMessage.PickModel(at));
+    var p = Model.of(start.inUse()).provider();
+    assertThat(opened.state().menu())
+        .contains(new ContextMenu(at, new ContextMenu.ComposerModel(p, Optional.empty())));
+    assertThat(asked(opened)).containsExactly(new OfferedModels(p));
+    var rows = labels(MenuView.entries(opened.state(), opened.state().menu().get().target()));
+    assertThat(rows).contains("Asking for its models…");
+
+    var told =
+        handler.update(opened.state(), new AiMessage.Offered(p, Result.ok(List.of("m-1", "m-2"))));
+    var target = told.state().menu().orElseThrow().target();
+    assertThat(target)
+        .isEqualTo(new ContextMenu.ComposerModel(p, Optional.of(List.of("m-1", "m-2"))));
+    assertThat(labels(MenuView.entries(told.state(), target)))
+        .contains("m-1", "m-2")
+        .doesNotContain("Asking for its models…");
+  }
+
+  @Example
+  void anAnswerForAMenuNoLongerOpenOrAnotherProviderChangesNothing() {
+    var opened = handler.update(start, new AiMessage.PickModel(new Anchor(0, 0, 1, 1))).state();
+    var other =
+        Model.of(start.inUse()).provider() == Provider.CODEX ? Provider.ANTHROPIC : Provider.CODEX;
+    assertThat(
+            handler.update(opened, new AiMessage.Offered(other, Result.ok(List.of("x")))).state())
+        .isEqualTo(opened);
+    var shut = opened.menu(Optional.empty());
+    var p = Model.of(start.inUse()).provider();
+    assertThat(handler.update(shut, new AiMessage.Offered(p, Result.ok(List.of("x")))).state())
+        .isEqualTo(shut);
+  }
+
+  @Example
+  void theEffortMenuOffersWhatTheProviderTakesAndPickingOneSetsIt() {
+    var rows = MenuView.entries(start, new ContextMenu.ComposerEffort());
+    var supported = Efforts.supported(Model.of(start.inUse()).provider());
+    assertThat(labels(rows)).hasSize(supported.size() + 1);
+    var picks =
+        rows.stream()
+            .filter(r -> r instanceof MenuEntry.Item<Message>)
+            .map(r -> ((MenuEntry.Item<Message>) r).message())
+            .toList();
+    assertThat(picks)
+        .contains(
+            new MenuMessage.Pick(
+                new SettingsMessage.Set(Model.EFFORT, Model.effortValue(supported.getFirst()))));
+  }
+
+  private static List<String> labels(List<MenuEntry<Message>> rows) {
+    return rows.stream()
+        .map(r ->
+            switch (r) {
+              case MenuEntry.Item<Message> i -> i.label();
+              case MenuEntry.Header<Message> h -> h.label();
+              default -> "";
+            })
+        .toList();
   }
 
   @Example

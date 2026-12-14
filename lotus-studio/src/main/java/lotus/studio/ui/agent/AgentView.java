@@ -41,6 +41,7 @@ import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.agent.SessionHeader;
 import lotus.studio.domain.agent.Steps;
 import lotus.studio.domain.agent.Turns;
+import lotus.studio.domain.ai.AiMessage;
 import lotus.studio.domain.commands.Keymap;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.lsp.LspMessage;
@@ -49,8 +50,6 @@ import lotus.studio.domain.markdown.Memo;
 import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.review.ReviewMessage;
-import lotus.studio.domain.settings.Setting;
-import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.window.WindowMessage;
 import lotus.studio.ui.markdown.MarkdownView;
 
@@ -1568,7 +1567,7 @@ public final class AgentView {
                 List.of(
                     chip(modelName(a.model()), k),
                     k.icon(Icons.CHEVRON_DOWN, 12).color(look.secondary())))
-            .onPress(new SettingsMessage.ShowAt(Setting.Section.MODEL));
+            .onPressAt(at -> (Message) new AiMessage.PickModel(at));
     var effort =
         k.item(
                 Kit.Size.DEFAULT,
@@ -1576,7 +1575,7 @@ public final class AgentView {
                 List.of(
                     chip(effortLabel(a.effort()), k),
                     k.icon(Icons.CHEVRON_DOWN, 12).color(look.secondary())))
-            .onPress(new SettingsMessage.ShowAt(Setting.Section.MODEL))
+            .onPressAt(at -> (Message) new MenuMessage.Show(new ContextMenu.ComposerEffort(), at))
             .giveUp(1)
             .clip();
     float cell = k.metrics(Kit.Size.DEFAULT).height();
