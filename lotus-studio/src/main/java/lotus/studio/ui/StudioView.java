@@ -170,7 +170,7 @@ public final class StudioView {
                     Axis.ROW, d -> new WindowMessage.ResizeRight(d, edge + SPLITTER / 2, others))
                 .key("right-splitter"));
         parts.add(
-            card(OverviewView.panel(s, k), k)
+            card(OverviewView.panel(s, k, true), k)
                 .width(s.agent().panels().right())
                 .grow(0)
                 .shrinkTo(Panels.MIN)
