@@ -10,6 +10,7 @@ import lotus.api.Node;
 import lotus.api.Role;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
@@ -22,7 +23,8 @@ import lotus.studio.domain.settings.SettingsMessage;
  * The activity bar: a column of icons at the window's left edge on the window's own colour, one per
  * page of the sidebar (Files, Git with the number of changes, Search, Outline), and Settings at its
  * foot; the page shown is marked, and a press shows another. A page added to the sidebar gets its
- * icon here. Pure view.
+ * icon here. Pure view, but for the last bar it remembers: the same theme, page and number of
+ * changes give the same node, so a frame that changes none of them lays nothing out again.
  */
 public final class ActivityBar {
 
@@ -52,12 +54,26 @@ public final class ActivityBar {
         : s.find().project().shown() ? Page.SEARCH : Page.FILES;
   }
 
+  private record Drawn(Theme theme, Page page, int changes, Node.Box<Message> bar) {}
+
+  private static volatile Drawn last;
+
   /** The bar for {@code s}. */
   public static Node.Box<Message> view(Studio s, Kit<Message> k) {
-    var ui = k.ui();
-    var t = k.theme();
     var page = shown(s);
     int changes = s.git().repo().map(r -> r.changes()).orElse(0);
+    var d = last;
+    if (d != null && d.theme() == k.theme() && d.page() == page && d.changes() == changes) {
+      return d.bar();
+    }
+    var bar = bar(k, page, changes);
+    last = new Drawn(k.theme(), page, changes, bar);
+    return bar;
+  }
+
+  private static Node.Box<Message> bar(Kit<Message> k, Page page, int changes) {
+    var ui = k.ui();
+    var t = k.theme();
     var rows = new ArrayList<Node.Keyed<Message>>();
     rows.add(
         button(k, Icons.FOLDER, page == Page.FILES, new GitPageMessage.Show(false), 0, "Files")

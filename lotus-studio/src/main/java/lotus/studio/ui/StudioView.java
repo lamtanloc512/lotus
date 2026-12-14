@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Axis;
-import lotus.api.Handler;
 import lotus.api.Insets;
 import lotus.api.Keystroke;
 import lotus.api.Node;
@@ -14,12 +13,11 @@ import lotus.api.Style;
 import lotus.api.Ui;
 import lotus.kit.ChatLook;
 import lotus.kit.Kit;
+import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Panels;
-import lotus.studio.domain.commands.CommandsMessage;
-import lotus.studio.domain.commands.Keymap;
 import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.menus.MenuMessage;
@@ -97,8 +95,23 @@ public final class StudioView {
         .background(t.background());
   }
 
-  /** The editor's page while a folder is open and no file is: the keys to begin with. */
+  private record Hints(Theme theme, Node<Message> page) {}
+
+  private static volatile Hints hints;
+
+  /** {@link #page} for {@code k}'s theme, the same node while the theme stays. */
   private static Node<Message> hints(Kit<Message> k) {
+    var h = hints;
+    if (h != null && h.theme() == k.theme()) {
+      return h.page();
+    }
+    var page = page(k);
+    hints = new Hints(k.theme(), page);
+    return page;
+  }
+
+  /** The editor's page while a folder is open and no file is: the keys to begin with. */
+  private static Node<Message> page(Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     return ui.column(
@@ -313,12 +326,6 @@ public final class StudioView {
    * it is open, whatever has focus, an open menu, and Inline Assist, whose answer ⌘↩ accepts.
    */
   private static Node.Box<Message> keys(Node.Box<Message> root, Studio s) {
-    var bound = StudioCommands.REGISTRY.keys(s.commands().keymap(), Keymap.Context.APP, s);
-    var handlers = new ArrayList<Handler<Message>>(root.handlers().size() + bound.size() + 3);
-    handlers.addAll(root.handlers());
-    for (var key : bound) {
-      handlers.add(new Handler.OnKey<>(key.keystroke(), key.message()));
-    }
     var escape = SetupForm.escape(s);
     if (escape.isEmpty()) {
       escape = SettingsView.escape(s);
@@ -332,13 +339,8 @@ public final class StudioView {
     if (escape.isEmpty()) {
       escape = InlineView.escape(s);
     }
-    if (escape.isPresent()) {
-      handlers.add(new Handler.OnKey<>("escape", escape.get()));
-    }
-    for (var accept : InlineView.accept(s).stream().toList()) {
-      handlers.add(new Handler.OnKey<>("mod-enter", accept));
-    }
-    handlers.add(new Handler.OnChord<>(CommandsMessage.Waiting::new));
-    return new Node.Box<>(root.axis(), root.children(), root.style(), handlers);
+    var accept = InlineView.accept(s).stream().toList();
+    return new Node.Box<>(
+        root.axis(), root.children(), root.style(), AppKeys.root(s, escape, accept));
   }
 }

@@ -33,7 +33,7 @@ import lotus.studio.infrastructure.lsp.ServerManager;
 @Singleton
 class FakeLanguages implements LanguagePort {
 
-  private final Map<Path, String> texts = new HashMap<>();
+  private final Map<Path, CharSequence> texts = new HashMap<>();
   private final List<String> told = new ArrayList<>();
   private final LinkedBlockingQueue<Lsp.Event> reports = new LinkedBlockingQueue<>();
   private volatile List<Lsp.Completion> completions = List.of();
@@ -201,7 +201,7 @@ class FakeLanguages implements LanguagePort {
 
   /** The text the server holds for {@code file}, if open. */
   public synchronized Optional<String> text(Path file) {
-    return Optional.ofNullable(texts.get(file));
+    return Optional.ofNullable(texts.get(file)).map(CharSequence::toString);
   }
 
   /** What it was told, in order: {@code open a.java}, {@code save a.java}, … */
@@ -285,7 +285,7 @@ class FakeLanguages implements LanguagePort {
 
   @Override
   public synchronized void change(Path root, Path file, Rope text, long seq) {
-    texts.put(file, text.toString());
+    texts.put(file, text);
     told.add("change " + file.getFileName());
   }
 

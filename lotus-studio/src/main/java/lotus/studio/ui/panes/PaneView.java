@@ -2,7 +2,9 @@ package lotus.studio.ui.panes;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 import lotus.api.Access;
@@ -13,8 +15,10 @@ import lotus.api.Node;
 import lotus.api.Role;
 import lotus.api.Style;
 import lotus.api.Ui;
+import lotus.git.Git;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.Theme;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
@@ -24,6 +28,7 @@ import lotus.studio.domain.lsp.References;
 import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.panes.PanesMessage;
+import lotus.studio.domain.settings.Options;
 import lotus.studio.ui.KeyLabels;
 import lotus.studio.ui.editor.EditorView;
 import lotus.studio.ui.files.FileSymbols;
@@ -260,9 +265,73 @@ public final class PaneView {
    */
   private static Node.Keyed<Message> pill(
       Studio s, Kit<Message> k, Panes.Leaf l, Tab tab, Optional<Panes.Drop> landing) {
+    var o = s.inUse().options();
+    var file = tab.file();
+    if (landing.isPresent() || tab instanceof Tab.Results) {
+      return pill(s, k, l, tab, landing, o);
+    }
+    var tint =
+        o.bool("tabs.git_status") && !o.bool("git.disable_git") && !tab.untitled()
+            ? GitMarks.tint(s.git().repo(), file, false).orElse(null)
+            : null;
+    var key =
+        new PillKey(
+            l.id(),
+            file,
+            tab.name(),
+            tab.dirty(),
+            l.shown().filter(file::equals).isPresent(),
+            s.editors().previewing(file),
+            o.bool("tabs.file_icons"),
+            o.text("tabs.show_close_button"),
+            o.text("tabs.close_position"),
+            tint);
+    synchronized (PILLS) {
+      if (pilledIn != k.theme()) {
+        PILLS.clear();
+        pilledIn = k.theme();
+      }
+      var kept = PILLS.get(key);
+      if (kept == null) {
+        kept = pill(s, k, l, tab, landing, o);
+        PILLS.put(key, kept);
+      }
+      return kept;
+    }
+  }
+
+  /**
+   * What a file's pill is drawn from, besides the theme: the same values draw the same node, so a
+   * frame that changes no pill builds none.
+   */
+  private record PillKey(
+      int leaf,
+      Path file,
+      String title,
+      boolean dirty,
+      boolean shown,
+      boolean preview,
+      boolean icons,
+      String closeButton,
+      String closePosition,
+      Git.Tint tint) {}
+
+  private static final int PILLS_KEPT = 512;
+
+  private static Theme pilledIn;
+
+  private static final Map<PillKey, Node.Keyed<Message>> PILLS =
+      new LinkedHashMap<>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<PillKey, Node.Keyed<Message>> eldest) {
+          return size() > PILLS_KEPT;
+        }
+      };
+
+  private static Node.Keyed<Message> pill(
+      Studio s, Kit<Message> k, Panes.Leaf l, Tab tab, Optional<Panes.Drop> landing, Options o) {
     var ui = k.ui();
     var t = k.theme();
-    var o = s.inUse().options();
     boolean icons = o.bool("tabs.file_icons");
     boolean closeButtons = o.text("tabs.show_close_button").equals("always");
     boolean closeLeft = o.text("tabs.close_position").equals("left");

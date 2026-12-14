@@ -11,9 +11,16 @@ import lotus.kit.Theme;
 import lotus.studio.domain.lsp.Decorations;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.settings.Options;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.CharRange;
+import net.jqwik.api.constraints.IntRange;
+import net.jqwik.api.constraints.StringLength;
 
 /**
  * What a server's answers are drawn as ({@link DecorView#drawn}). Laws: with both switches off
@@ -62,6 +69,68 @@ class DecorViewLawsTest {
     var noTypes = Decorations.Flags.of(Options.NONE.with("inlay_hints.show_type_hints", "false"));
     var some = DecorView.drawn(A, e, SYNTAX, INK, "source.java", noTypes);
     assertThat(some.inlays()).extracting(i -> i.text()).containsExactly("x:");
+  }
+
+  @Provide
+  Arbitrary<Decorations.Entry> entries() {
+    var line = Arbitraries.strings().withChars("ab xy(").ofMinLength(0).ofMaxLength(14);
+    var text = line.list().ofMinSize(1).ofMaxSize(6).map(ls -> Rope.of(String.join("\n", ls)));
+    var hint =
+        Combinators.combine(
+                Arbitraries.integers().between(0, 6),
+                Arbitraries.integers().between(0, 14),
+                Arbitraries.of("x:", ": int", " "),
+                Arbitraries.of(Lsp.HintKind.class))
+            .as((l, c, label, kind) -> new Lsp.Hint(new Lsp.Pos(l, c), label, kind, false, true));
+    var token =
+        Combinators.combine(
+                Arbitraries.integers().between(0, 6),
+                Arbitraries.integers().between(0, 14),
+                Arbitraries.integers().between(0, 4),
+                Arbitraries.of("function", "parameter", "property", "keyword"))
+            .as((l, c, n, type) -> new Lsp.Token(l, c, n, type, List.of()));
+    return Combinators.combine(text, hint.list().ofMaxSize(8), token.list().ofMaxSize(8))
+        .as((t, hs, ts) -> {
+          var sorted = new java.util.ArrayList<>(ts);
+          sorted.sort(
+              java.util.Comparator.comparingInt(Lsp.Token::line)
+                  .thenComparingInt(Lsp.Token::character));
+          return Decorations.placed(t, new Decorations.Answer(hs, sorted));
+        });
+  }
+
+  @Property
+  void aDrawingCarriedThroughAnEditEqualsOneDrawnAnew(
+      @ForAll("entries") Decorations.Entry before,
+      @ForAll @IntRange(min = 0, max = 90) int at,
+      @ForAll @IntRange(min = 0, max = 4) int cut,
+      @ForAll @StringLength(max = 3) @CharRange(from = 'a', to = 'c') String typed,
+      @ForAll boolean hints,
+      @ForAll boolean tokens) {
+    var text = before.text();
+    int from = Math.min(at, text.length());
+    int to = Math.min(from + cut, text.length());
+    var after = text.replace(from, to, Rope.of(typed));
+    var f = flags(hints, tokens);
+    var was = DecorView.fresh(before, SYNTAX, INK, "source.java", f);
+    var e = before.moved(after);
+    var carried = DecorView.carried(before, was, e);
+    if (!after.equals(text)) {
+      assertThat(carried).isNotNull();
+    }
+    if (carried != null) {
+      assertThat(carried).isEqualTo(DecorView.fresh(e, SYNTAX, INK, "source.java", f));
+    }
+  }
+
+  @Example
+  void aFreshAnswerIsNotCarried() {
+    var e = entry();
+    var was = DecorView.fresh(e, SYNTAX, INK, "source.java", flags(true, true));
+    var other =
+        Decorations.placed(
+            e.text().replace(0, 0, Rope.of("x")), new Decorations.Answer(List.of(), List.of()));
+    assertThat(DecorView.carried(e, was, other)).isNull();
   }
 
   @Example

@@ -3,7 +3,6 @@ package lotus.studio.domain;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
 import lotus.agent.Session;
 import lotus.api.Platform;
 import lotus.kit.Fonts;
@@ -215,42 +214,25 @@ public record Studio(
           case ThemeChoice.Imported i -> imported.orElse(modern);
         };
     var o = inUse().options();
-    var key = new Worn(base, uiFonts(o.text("ui_font_family")), o.integer("ui_font_size") / 14f);
-    var last = WORN.get();
-    if (last != null && last.key().equals(key)) {
-      return last.look();
+    var fonts = uiFonts(o.text("ui_font_family"));
+    float scale = o.integer("ui_font_size") / 14f;
+    var w = worn;
+    if (w != null && w.base() == base && w.scale() == scale && w.fonts().equals(fonts)) {
+      return w.look();
     }
-    var look = base.with(key.fonts(), key.scale());
-    WORN.set(new WornLook(key, look));
+    var look = base.with(fonts, scale);
+    worn = new Worn(base, fonts, scale, look);
     return look;
   }
 
   /**
-   * What {@link #look} is made from: the base look, the UI fonts and the type scale. Equal when the
-   * base is the same instance and the fonts and scale are equal.
+   * The last look worn and what it was made from, so the same base, fonts and scale give the same
+   * {@link Look} and {@link lotus.kit.Theme} instances every frame: views keep what they drew by
+   * the theme's identity.
    */
-  private record Worn(Look base, Fonts fonts, float scale) {
-    @Override
-    public boolean equals(Object o) {
-      return o instanceof Worn(var b, var f, var s)
-          && b == base
-          && f.equals(fonts)
-          && Float.compare(s, scale) == 0;
-    }
+  private record Worn(Look base, Fonts fonts, float scale, Look look) {}
 
-    @Override
-    public int hashCode() {
-      return System.identityHashCode(base) * 31 + fonts.hashCode();
-    }
-  }
-
-  private record WornLook(Worn key, Look look) {}
-
-  /**
-   * The last look worn with what it was made from, so that {@link #look} gives the same instance
-   * while those are equal: views key their memos on the theme's identity.
-   */
-  private static final AtomicReference<WornLook> WORN = new AtomicReference<>();
+  private static volatile Worn worn;
 
   /**
    * The workbench's fonts for {@code ui_font_family} {@code family}: the system's for an empty one
