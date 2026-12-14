@@ -55,4 +55,6 @@ Lotus Studio, and is removed once the parity list is empty.
   the ones it was made to read (the bots' list, Claude Code's and Codex's setup) and keeps its own.
 - On Linux the window's WM_CLASS is `lotuspad` (`WindowOptions.appId`, from `lotus.studio.window.app-id`;
   a window is `lotus` unless told), the desktop entry says `StartupWMClass=lotuspad`, so the running
-  window wears the entry's icon; `install.sh` refreshes the user's icon cache (`WindowOptionsTest`).
+  window wears the entry's icon; `install.sh` refreshes the user's icon cache and writes the launcher's full path in `Exec`, since a
+  desktop session's PATH often lacks `~/.local/bin` and an entry whose program it cannot find is not
+  shown (`WindowOptionsTest`).

@@ -54,4 +54,6 @@ và bị xoá khi danh sách parity trống.
   những gì nó được làm để đọc (danh sách bot, setup của Claude Code và Codex) và giữ phần của riêng nó.
 - Trên Linux, WM_CLASS của cửa sổ là `lotuspad` (`WindowOptions.appId`, từ `lotus.studio.window.app-id`;
   cửa sổ mặc định là `lotus`), desktop entry ghi `StartupWMClass=lotuspad`, nên cửa sổ đang chạy mang icon
-  của entry; `install.sh` làm mới icon cache của người dùng (`WindowOptionsTest`).
+  của entry; `install.sh` làm mới icon cache của người dùng và ghi đường dẫn đầy đủ của launcher vào `Exec`, vì
+  PATH của phiên desktop thường thiếu `~/.local/bin` và entry có chương trình không tìm thấy sẽ bị ẩn
+  (`WindowOptionsTest`).
