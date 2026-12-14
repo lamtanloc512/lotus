@@ -14,7 +14,7 @@ import lotus.api.Position;
 import lotus.api.Rope;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
-import lotus.studio.application.files.CopyText;
+import lotus.studio.application.files.Copies;
 import lotus.studio.application.goline.GoLineHandler;
 import lotus.studio.application.menus.MenusHandler;
 import lotus.studio.application.panes.PanesFollowEditor;
@@ -190,7 +190,7 @@ class EditorCommandsTest {
     var s = open();
     s = s.editors(EditorRules.caret(s.editors(), C, new Position(3, 13, 23, 15)));
     var next = new EditorHandler().update(s, new EditorMessage.CopyTrimmed());
-    assertThat(asked(next)).containsExactly(new CopyText("two\n  three"));
+    assertThat(Copies.texts(next.cmd())).containsExactly("two\n  three");
     assertThat(command(s, "edit.copy-trimmed")).contains(new EditorMessage.CopyTrimmed());
     assertThat(command(open(), "edit.copy-trimmed")).isEmpty();
   }

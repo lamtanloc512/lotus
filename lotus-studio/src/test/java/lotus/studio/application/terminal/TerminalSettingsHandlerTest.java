@@ -16,7 +16,7 @@ import lotus.api.Rope;
 import lotus.core.vt.Screen;
 import lotus.core.vt.Terminal;
 import lotus.studio.application.Requests;
-import lotus.studio.application.files.CopyText;
+import lotus.studio.application.files.Copies;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Contents;
@@ -111,7 +111,7 @@ class TerminalSettingsHandlerTest {
     var selected = pressed.state();
     assertThat(selected.terminals().shown().orElseThrow().selection()).isPresent();
     var copied = handler.update(selected, new TerminalMessage.Copy(id));
-    assertThat(asked(copied)).containsExactly(new CopyText("hello"));
+    assertThat(Copies.texts(copied.cmd())).containsExactly("hello");
     assertThat(copied.state().terminals().shown().orElseThrow().selection()).isPresent();
     var dropped =
         handler.update(
@@ -134,7 +134,7 @@ class TerminalSettingsHandlerTest {
     assertThat(asked(off)).isEmpty();
     var on = selected.settings(selected.settings().option("terminal.copy_on_select", "true"));
     var copied = handler.update(on, new TerminalMessage.Mouse(id, new Cells.Mouse.Release(0, 0)));
-    assertThat(asked(copied)).containsExactly(new CopyText("hello"));
+    assertThat(Copies.texts(copied.cmd())).containsExactly("hello");
   }
 
   @Example

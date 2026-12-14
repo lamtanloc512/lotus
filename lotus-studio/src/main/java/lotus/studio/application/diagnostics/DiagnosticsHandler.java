@@ -7,6 +7,7 @@ import lotus.kit.Kit;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
+import lotus.studio.application.files.Copies;
 import lotus.studio.application.toasts.Notify;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
@@ -41,7 +42,11 @@ public final class DiagnosticsHandler implements Handler<DiagnosticsMessage> {
               ok -> Next.of(s),
               err -> Notify.show(s, Kit.Tone.ERROR, "Could not open the log", err));
       case DiagnosticsMessage.CopyAll() ->
-          Next.of(s, Requests.ask(new CopyDiagnostics(), DiagnosticsMessage.Copied::new));
+          Next.of(s, Requests.ask(new CopyDiagnostics(), DiagnosticsMessage.Gathered::new));
+      case DiagnosticsMessage.Gathered(var text) ->
+          text.fold(
+              t -> Next.<Studio, Message>of(s, Copies.copy(t, DiagnosticsMessage.Copied::new)),
+              err -> Notify.show(s, Kit.Tone.ERROR, "Could not copy diagnostics", err));
       case DiagnosticsMessage.Copied(var outcome) ->
           outcome.fold(
               ok ->

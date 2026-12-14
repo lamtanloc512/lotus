@@ -56,8 +56,7 @@ public final class PanelHandler implements Handler<PanelMessage> {
         TrashPath.class,
         DeletePath.class,
         RevealPath.class,
-        OpenTerminal.class,
-        CopyText.class);
+        OpenTerminal.class);
   }
 
   @Override
@@ -150,7 +149,7 @@ public final class PanelHandler implements Handler<PanelMessage> {
       case PanelMessage.Copy(var text) ->
           Next.of(
               closed.notice("Copied " + text),
-              Requests.ask(new CopyText(text), r -> new PanelMessage.Done("Copy", r)));
+              Copies.copy(text, r -> new PanelMessage.Done("Copy", r)));
       case PanelMessage.Done(var what, var result) ->
           Next.of(result.fold(ok -> s, e -> s.notice(what + " failed: " + e)));
       case PanelMessage.RevealInPanel(var path) -> {

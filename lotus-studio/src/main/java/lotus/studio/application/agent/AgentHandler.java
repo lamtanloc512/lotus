@@ -23,7 +23,7 @@ import lotus.kit.Kit;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
-import lotus.studio.application.files.CopyText;
+import lotus.studio.application.files.Copies;
 import lotus.studio.application.toasts.Notify;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
@@ -79,7 +79,6 @@ public final class AgentHandler implements Handler<AgentMessage> {
         RunAgent.class,
         StopAgent.class,
         AnswerAgent.class,
-        CopyText.class,
         ListSessions.class,
         LoadSession.class,
         SaveSession.class,
@@ -155,7 +154,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
                   done -> done ? s : s.notice(NO_COMMAND),
                   error -> s.notice("Could not move the command to the background: " + error)));
       case AgentMessage.CopyCode(var code) ->
-          Next.of(s, Requests.ask(new CopyText(code), AgentMessage.Copied::new));
+          Next.of(s, Copies.copy(code, AgentMessage.Copied::new));
       case AgentMessage.Copied(var outcome) ->
           Next.of(outcome.fold(copied -> s, error -> s.notice(error)));
       case AgentMessage.Readiness(var ready) -> Next.of(s.agent(a.ready(ready)));

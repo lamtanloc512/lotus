@@ -17,7 +17,7 @@ import lotus.process.Exit;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
-import lotus.studio.application.files.CopyText;
+import lotus.studio.application.files.Copies;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Tab;
@@ -53,7 +53,6 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
         ResizeTerminal.class,
         StopTerminal.class,
         ClearTerminal.class,
-        CopyText.class,
         Beep.class);
   }
 
@@ -132,9 +131,7 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
                 Cmd<Message> more = Cmd.none();
                 if (s.inUse().options().bool("terminal.osc52_clipboard")
                     && term.screen().clipboardWrites() > t.term().screen().clipboardWrites()) {
-                  more =
-                      Requests.ask(
-                          new CopyText(term.screen().clipboard()), TerminalMessage.Done::new);
+                  more = Copies.copy(term.screen().clipboard(), TerminalMessage.Done::new);
                 }
                 if (term.screen().bells() > t.term().screen().bells()
                     && s.inUse().options().text("terminal.bell").equals("system")) {
@@ -163,7 +160,7 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
                     s.inUse().options().bool("terminal.keep_selection_on_copy")
                         ? s
                         : s.terminals(p.with(t.selection(Optional.empty())));
-                return Next.of(kept, Requests.ask(new CopyText(text), TerminalMessage.Done::new));
+                return Next.of(kept, Copies.copy(text, TerminalMessage.Done::new));
               })
               .orElseGet(() -> Next.of(s));
       case TerminalMessage.Typed(var id, var text) ->
@@ -221,7 +218,7 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
                         .orElseGet(() -> Next.of(next));
                 Cmd<Message> more = Cmd.none();
                 if (moused.copy().isPresent()) {
-                  more = Requests.ask(new CopyText(moused.copy().get()), TerminalMessage.Done::new);
+                  more = Copies.copy(moused.copy().get(), TerminalMessage.Done::new);
                 }
                 if (moused.open().isPresent()) {
                   more = more.combine(Requests.send(new LspMessage.OpenLink(moused.open().get())));

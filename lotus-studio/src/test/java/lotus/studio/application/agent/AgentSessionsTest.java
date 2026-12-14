@@ -21,7 +21,6 @@ import lotus.api.Result;
 import lotus.studio.application.Dispatcher;
 import lotus.studio.application.Performer;
 import lotus.studio.application.Request;
-import lotus.studio.application.files.CopyText;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
@@ -75,7 +74,6 @@ class AgentSessionsTest {
               },
               fake(StopAgent.class),
               fake(AnswerAgent.class),
-              fake(CopyText.class),
               new Performer<ListSessions>() {
                 @Override
                 public Class<ListSessions> performs() {
@@ -421,7 +419,6 @@ class AgentSessionsTest {
             RunAgent.class,
             StopAgent.class,
             AnswerAgent.class,
-            CopyText.class,
             ListSessions.class,
             LoadSession.class,
             SaveSession.class,

@@ -137,7 +137,7 @@ class PanelHandlerTest {
     assertThat(menu.folder().panel().menu()).isPresent();
     var copied = send(menu, new PanelMessage.Copy(NOTES.toString()));
     assertThat(copied.state().folder().panel().menu()).isEmpty();
-    assertThat(asked(copied)).containsExactly(new CopyText(NOTES.toString()));
+    assertThat(Copies.texts(copied.cmd())).containsExactly(NOTES.toString());
   }
 
   @Example

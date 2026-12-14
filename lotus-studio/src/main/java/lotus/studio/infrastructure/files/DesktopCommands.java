@@ -57,21 +57,6 @@ final class DesktopCommands {
     }
   }
 
-  /** Puts {@code text} on the clipboard. */
-  static void copy(String text) throws IOException, InterruptedException {
-    switch (Platform.current()) {
-      case MAC -> run(List.of("pbcopy"), text);
-      case WINDOWS -> run(List.of("clip"), text);
-      default -> {
-        try {
-          run(List.of("wl-copy"), text);
-        } catch (IOException e) {
-          run(List.of("xclip", "-selection", "clipboard"), text);
-        }
-      }
-    }
-  }
-
   private static void run(List<String> command, String input)
       throws IOException, InterruptedException {
     var builder = new ProcessBuilder(command).redirectErrorStream(true);

@@ -27,7 +27,7 @@ import java.util.function.Function;
 public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Leaf {
 
   /** One piece of work: {@link Perform} (one outcome) or {@link Stream} (messages as they come). */
-  sealed interface Leaf<M> extends Cmd<M> permits Perform, Stream, After, Announce {}
+  sealed interface Leaf<M> extends Cmd<M> permits Perform, Stream, After, Announce, Copy {}
 
   /**
    * Work that reports as it goes: {@code work} runs off the UI thread and may {@code emit} any
@@ -128,6 +128,19 @@ public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Leaf {
   }
 
   /**
+   * Puts {@code text} on the system clipboard as plain text, as the user's own Copy would: the
+   * runtime sets it on the UI thread when the command starts (ADR 0141). Sends no message.
+   *
+   * @param text what to copy
+   * @param <M> the message type
+   */
+  record Copy<M>(String text) implements Leaf<M> {
+    public Copy {
+      Objects.requireNonNull(text, "text");
+    }
+  }
+
+  /**
    * Has screen readers say {@code text} without moving the focus: a notification, the end of a long
    * task. The runtime keeps the last thing said on a live region of the window, read {@code how}
    * soon; saying the same text again is read again. Sends no message.
@@ -157,6 +170,11 @@ public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Leaf {
   /** Has screen readers say {@code text}, {@code how} soon; see {@link Announce}. */
   static <M> Cmd<M> announce(String text, Access.Politeness how) {
     return new Announce<>(text, how);
+  }
+
+  /** Puts {@code text} on the system clipboard; see {@link Copy}. */
+  static <M> Cmd<M> copy(String text) {
+    return new Copy<>(text);
   }
 
   /** Sends {@code message} after {@code delay}; see {@link After}. */

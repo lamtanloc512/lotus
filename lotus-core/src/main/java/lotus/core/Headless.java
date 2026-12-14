@@ -80,6 +80,10 @@ public final class Headless<S, M> {
       boolean reduceMotion) {
     this.input = Interaction.initial(reduceMotion);
     this.loop = Loop.inline(program, viewport, text);
+    loop.onCopy(copied -> {
+      clipboard = copied;
+      clipboardFiles = List.of();
+    });
     this.text = text;
     this.platform = Objects.requireNonNull(platform, "platform");
     feed(new Interaction.Refresh());
