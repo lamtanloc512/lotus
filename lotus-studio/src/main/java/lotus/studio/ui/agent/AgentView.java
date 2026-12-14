@@ -35,6 +35,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.Calls;
+import lotus.studio.domain.agent.ChangeCounts;
 import lotus.studio.domain.agent.ContextUse;
 import lotus.studio.domain.agent.FilePreview;
 import lotus.studio.domain.agent.FilePreviewMessage;
@@ -875,9 +876,9 @@ public final class AgentView {
       int added = 0;
       int removed = 0;
       for (var p : paths) {
-        var n = s.changes().get(p).counts();
-        added += n[0];
-        removed += n[1];
+        var n = ChangeCounts.of(s.changes().get(p));
+        added += n.added();
+        removed += n.removed();
       }
       parts.add(
           ui.row(

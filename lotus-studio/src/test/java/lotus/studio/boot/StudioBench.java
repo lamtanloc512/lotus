@@ -127,6 +127,45 @@ class StudioBench {
     }
   }
 
+  /**
+   * A streamed word with the right-hand panel shut, in a session without a file change and in the
+   * same session with one 5000-line change, interleaved and run twice after a warm-up of both, so
+   * the two can be compared: the law is that the change costs nothing while it is not shown. With
+   * {@code -Dbench.jfr=prefix} the first measured round of each is recorded to {@code prefix-0.jfr}
+   * and {@code prefix-1.jfr}.
+   */
+  @Test
+  void streamedWordsWithABigChange() throws Exception {
+    var plain = session(100).ask("One more");
+    var change = new AgentEvent.FileChanged("Big.java", javaFile(4000), javaFile(5000));
+    var changed = Session.apply(session(100), change).ask("One more");
+    var apps = List.of(agent(plain), agent(changed));
+    var names = List.of("shut, no change", "shut, 5000-line change");
+    var jfr = System.getProperty("bench.jfr");
+    for (int round = 0; round < 3; round++) {
+      for (int k = 0; k < apps.size(); k++) {
+        var app = apps.get(k);
+        var id = app.state().agent().session().id();
+        Consumer<Integer> word =
+            i ->
+                app.send(new AgentMessage.Event(id, new AgentEvent.Text("live", "word" + i + " ")));
+        if (round == 0) {
+          report(null, app, word);
+        } else if (round == 1 && jfr != null) {
+          try (var recording =
+              new jdk.jfr.Recording(jdk.jfr.Configuration.getConfiguration("profile"))) {
+            recording.start();
+            report(names.get(k) + " #" + round, app, word);
+            recording.stop();
+            recording.dump(Path.of(jfr + "-" + k + ".jfr"));
+          }
+        } else {
+          report(names.get(k) + " #" + round, app, word);
+        }
+      }
+    }
+  }
+
   @Test
   void editorSteps() throws IOException {
     for (int lines : new int[] {300, 3000, 20000}) {
@@ -248,6 +287,9 @@ class StudioBench {
       bytes += TMX.getThreadAllocatedBytes(thread) - a;
     }
     java.util.Arrays.sort(ns);
+    if (name == null) {
+      return;
+    }
     System.out.printf(
         "BENCH %-28s median %7.3f ms  p95 %7.3f ms  %8.1f KB/step%n",
         name, ns[STEPS / 2] / 1e6, ns[STEPS * 95 / 100] / 1e6, bytes / 1024.0 / STEPS);

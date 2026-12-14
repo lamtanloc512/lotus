@@ -25,6 +25,7 @@ import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.ChangeCounts;
 import lotus.studio.domain.agent.HeaderMessage;
 import lotus.studio.domain.agent.SessionHeader;
 import lotus.studio.domain.agent.Turns;
@@ -541,9 +542,9 @@ public final class SessionHeaderView {
     int a = 0;
     int r = 0;
     for (var c : changes.values()) {
-      var n = c.counts();
-      a += n[0];
-      r += n[1];
+      var n = ChangeCounts.of(c);
+      a += n.added();
+      r += n.removed();
     }
     return new int[] {a, r};
   }
