@@ -53,3 +53,6 @@ Lotus Studio, and is removed once the parity list is empty.
   absolute; the last look flag wins).
 - Settings, sessions and keys of the first Lotuspad (`~/.lotuspad`) are not moved; Lotus Studio reads
   the ones it was made to read (the bots' list, Claude Code's and Codex's setup) and keeps its own.
+- On Linux the window's WM_CLASS is `lotuspad` (`WindowOptions.appId`, from `lotus.studio.window.app-id`;
+  a window is `lotus` unless told), the desktop entry says `StartupWMClass=lotuspad`, so the running
+  window wears the entry's icon; `install.sh` refreshes the user's icon cache (`WindowOptionsTest`).

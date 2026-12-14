@@ -203,6 +203,9 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     window.setEventListener(this);
     window.setTextInputClient(this);
     window.setTitle(options.title());
+    if (window instanceof WindowX11 x11) {
+      x11.setClassHint(options.appId(), options.appId());
+    }
     WindowsFrame made = null;
     switch (WindowFrame.of(platform, options.titlebar())) {
       case FULL_SIZE_CONTENT -> {

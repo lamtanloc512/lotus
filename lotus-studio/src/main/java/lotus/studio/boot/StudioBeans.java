@@ -188,6 +188,7 @@ final class StudioBeans {
     var theme = program.init().look().theme();
     var options =
         WindowOptions.of(w.title(), Size.of(w.width(), w.height()))
+            .appId(w.appId())
             .colors(theme.background(), theme.foreground(), theme.ring());
     return Platform.current() != Platform.WINDOWS
         ? options.titlebar(WindowOptions.Titlebar.DRAWN)

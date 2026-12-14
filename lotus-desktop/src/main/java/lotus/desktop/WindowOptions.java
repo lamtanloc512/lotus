@@ -19,6 +19,8 @@ import lotus.core.Size;
  * @param accent the focus ring and text selection colour (a theme's {@code ring} token)
  * @param titlebar the system's title bar, or one the program draws (see {@link Titlebar#DRAWN})
  * @param menus the menu bar's menus between the application menu and the Window menu (macOS)
+ * @param appId the name the desktop knows the program by: its WM_CLASS on Linux, so the window
+ *     joins the desktop entry of that name and wears its icon; letters, digits, {@code .-_}
  */
 public record WindowOptions(
     String title,
@@ -27,7 +29,8 @@ public record WindowOptions(
     Color text,
     Color accent,
     Titlebar titlebar,
-    List<Menu> menus) {
+    List<Menu> menus,
+    String appId) {
 
   /** Who draws the title bar. */
   public enum Titlebar {
@@ -92,6 +95,11 @@ public record WindowOptions(
     Objects.requireNonNull(accent, "accent");
     Objects.requireNonNull(titlebar, "titlebar");
     menus = List.copyOf(menus);
+    Objects.requireNonNull(appId, "appId");
+    if (!appId.matches("[A-Za-z0-9._-]+")) {
+      throw new IllegalArgumentException(
+          "an app id is letters, digits, '.', '-' and '_', got " + appId);
+    }
     if (size.width() < 1 || size.height() < 1) {
       throw new IllegalArgumentException("a window needs at least 1x1 logical pixels, got " + size);
     }
@@ -106,7 +114,8 @@ public record WindowOptions(
         Color.hex(0x111318),
         Color.hex(0x71717A),
         Titlebar.SYSTEM,
-        List.of());
+        List.of(),
+        "lotus");
   }
 
   /**
@@ -114,16 +123,21 @@ public record WindowOptions(
    * accent}.
    */
   public WindowOptions colors(Color background, Color text, Color accent) {
-    return new WindowOptions(title, size, background, text, accent, titlebar, menus);
+    return new WindowOptions(title, size, background, text, accent, titlebar, menus, appId);
   }
 
   /** These options with the title bar drawn by {@code who}. */
   public WindowOptions titlebar(Titlebar who) {
-    return new WindowOptions(title, size, background, text, accent, who, menus);
+    return new WindowOptions(title, size, background, text, accent, who, menus, appId);
   }
 
   /** These options with {@code menus} in the menu bar (macOS). */
   public WindowOptions menus(List<Menu> list) {
-    return new WindowOptions(title, size, background, text, accent, titlebar, list);
+    return new WindowOptions(title, size, background, text, accent, titlebar, list, appId);
+  }
+
+  /** These options with the desktop's name for the program, {@code id}; see {@link #appId}. */
+  public WindowOptions appId(String id) {
+    return new WindowOptions(title, size, background, text, accent, titlebar, menus, id);
   }
 }

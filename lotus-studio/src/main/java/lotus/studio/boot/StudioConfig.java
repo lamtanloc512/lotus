@@ -23,7 +23,7 @@ interface StudioConfig {
   /** The window at launch. */
   Window window();
 
-  /** The window's title and size, in points. */
+  /** The window's title, size, in points, and the desktop's name for it. */
   interface Window {
 
     @WithDefault("Lotuspad")
@@ -34,5 +34,9 @@ interface StudioConfig {
 
     @WithDefault("700")
     int height();
+
+    /** The name the desktop knows Lotuspad by, its WM_CLASS on Linux; the desktop entry's name. */
+    @WithDefault("lotuspad")
+    String appId();
   }
 }

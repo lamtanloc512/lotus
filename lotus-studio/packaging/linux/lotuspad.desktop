@@ -9,3 +9,4 @@ Terminal=false
 Categories=Development;IDE;TextEditor;
 Keywords=editor;agent;code;lsp;git;
 MimeType=inode/directory;text/plain;
+StartupWMClass=lotuspad

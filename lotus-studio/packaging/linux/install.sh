@@ -7,6 +7,8 @@ mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/2
 ln -sf "$HERE/bin/Lotuspad" ~/.local/bin/lotuspad
 ln -sf "$HERE/bin/lotus-agent" ~/.local/bin/lotus-agent
 cp "$HERE/lotuspad.png" ~/.local/share/icons/hicolor/256x256/apps/lotuspad.png
+command -v gtk-update-icon-cache >/dev/null \
+  && gtk-update-icon-cache -f -t -q ~/.local/share/icons/hicolor || true
 cp "$HERE/lotuspad.desktop" ~/.local/share/applications/lotuspad.desktop
 command -v update-desktop-database >/dev/null && update-desktop-database ~/.local/share/applications || true
 echo "Lotuspad installed: run lotuspad [folder], or find it in the menu."
