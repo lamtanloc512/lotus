@@ -1,0 +1,157 @@
+package lotus.studio.boot;
+
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.enterprise.inject.Instance;
+import jakarta.inject.Inject;
+import java.io.IOException;
+import java.lang.management.ManagementFactory;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.Optional;
+import java.util.function.Consumer;
+import lotus.agent.AgentEvent;
+import lotus.agent.SavedSession;
+import lotus.agent.Session;
+import lotus.api.Platform;
+import lotus.api.Program;
+import lotus.api.Result;
+import lotus.core.Headless;
+import lotus.core.Size;
+import lotus.core.TextMeasurer;
+import lotus.studio.domain.Message;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.TrajectoryFixtures;
+import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.window.WindowMessage;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * What a step costs in Lotus Studio against the size of what is open: the time and the bytes
+ * allocated per step (a message and the frame it causes) for a streamed word in sessions of growing
+ * length, and for a caret move and a typed character in files of growing length. The law it checks
+ * by eye: the cost stays flat as the size grows. Not a test: skipped unless {@code -Dbench=true}.
+ *
+ * <pre>
+ * mvn -pl lotus-studio test -Dtest=StudioBench -Dbench=true
+ * </pre>
+ */
+@QuarkusTest
+class StudioBench {
+
+  private static final com.sun.management.ThreadMXBean TMX =
+      (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+
+  private static final int WARM = 50;
+  private static final int STEPS = 300;
+
+  @Inject Instance<Program<Studio, Message>> programs;
+
+  private Path root;
+
+  @BeforeEach
+  void folder() throws IOException {
+    assumeTrue(Boolean.getBoolean("bench"), "a bench: -Dbench=true");
+    root = Files.createTempDirectory("studio-bench").toRealPath();
+  }
+
+  @AfterEach
+  void clean() throws IOException {
+    if (root != null && Files.exists(root)) {
+      try (var walk = Files.walk(root)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  @Test
+  void streamedWords() {
+    for (int turns : new int[] {20, 100, 400}) {
+      var app = agent(session(turns));
+      var id = app.state().agent().session().id();
+      report(
+          "stream word, " + turns + " turns",
+          app,
+          i -> app.send(new AgentMessage.Event(id, new AgentEvent.Text("live", "word" + i + " "))));
+    }
+  }
+
+  @Test
+  void editorSteps() throws IOException {
+    for (int lines : new int[] {300, 3000, 20000}) {
+      var file = root.resolve("Big" + lines + ".java");
+      Files.writeString(file, javaFile(lines));
+      var app = start().send(new FilesMessage.Select(file)).settle();
+      app.click(900, 400).settle();
+      report("caret down, " + lines + " lines", app, i -> app.key(i % 2 == 0 ? "down" : "up"));
+      report("type, " + lines + " lines", app, i -> app.type(i % 2 == 0 ? "x" : " "));
+      report("hover, " + lines + " lines", app, i -> app.hover(600 + i % 200, 300 + i % 150));
+    }
+  }
+
+  private Headless<Studio, Message> start() {
+    return Headless.start(
+            programs.get(), Size.of(1920, 1080), TextMeasurer.monospace(), Platform.MAC)
+        .settle()
+        .send(new FilesMessage.Open(root))
+        .settle();
+  }
+
+  private Headless<Studio, Message> agent(Session s) {
+    var app = start().send(new WindowMessage.ShowAgent()).settle();
+    var id = app.state().agent().session().id();
+    var saved = new SavedSession(TrajectoryFixtures.withId(s, id), root.toString(), 0);
+    return app.send(new AgentMessage.Loaded(Optional.of(root), id, Result.ok(saved))).settle();
+  }
+
+  private static Session session(int turns) {
+    var s = Session.start("bench", Session.Mode.ASK);
+    for (int t = 0; t < turns; t++) {
+      s = s.ask("Question " + t + ": rename the field and update its callers.");
+      var text = new StringBuilder();
+      for (int l = 0; l < 12; l++) {
+        text.append("Line ").append(l).append(" of answer ").append(t).append(", with `code`.\n\n");
+      }
+      s = Session.apply(s, new AgentEvent.Text("b" + t, text.toString()));
+      s = Session.apply(s, new AgentEvent.ToolCall("c" + t, "read_file", "{}", "src/A.java"));
+      s = Session.apply(s, new AgentEvent.ToolResult("c" + t, "ok", AgentEvent.Outcome.DONE));
+      s = Session.apply(s, new AgentEvent.Finished("", false));
+    }
+    return s.ask("Last question");
+  }
+
+  private static String javaFile(int lines) {
+    var out = new StringBuilder("package bench;\n\nclass Big {\n");
+    for (int i = 0; i < lines; i++) {
+      out.append("  int field").append(i).append(" = compute(").append(i).append(", \"s\");\n");
+    }
+    return out.append("}\n").toString();
+  }
+
+  private static void report(String name, Headless<Studio, Message> app, Consumer<Integer> step) {
+    for (int i = 0; i < WARM; i++) {
+      step.accept(i);
+      app.settle();
+    }
+    var ns = new long[STEPS];
+    long bytes = 0;
+    long thread = Thread.currentThread().threadId();
+    for (int i = 0; i < STEPS; i++) {
+      long a = TMX.getThreadAllocatedBytes(thread);
+      long t = System.nanoTime();
+      step.accept(WARM + i);
+      app.settle();
+      ns[i] = System.nanoTime() - t;
+      bytes += TMX.getThreadAllocatedBytes(thread) - a;
+    }
+    java.util.Arrays.sort(ns);
+    System.out.printf(
+        "BENCH %-28s median %7.3f ms  p95 %7.3f ms  %8.1f KB/step%n",
+        name, ns[STEPS / 2] / 1e6, ns[STEPS * 95 / 100] / 1e6, bytes / 1024.0 / STEPS);
+  }
+}
