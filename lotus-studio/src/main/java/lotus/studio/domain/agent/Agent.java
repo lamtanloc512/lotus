@@ -52,6 +52,8 @@ import lotus.studio.domain.window.Sidebars;
  *     end ({@link Waiting}, ADR 0034)
  * @param panels the widths of the right-hand panels the user dragged: the Agent view's overview and
  *     the Editor view's conversation beside the editor
+ * @param previews the files each session has open beside its chat in the Agent view's right-hand
+ *     panel ({@link FilePreviews}, ADR 0140)
  */
 public record Agent(
     List<Session> sessions,
@@ -73,7 +75,8 @@ public record Agent(
     SessionHeader.State header,
     Inspect inspect,
     Waiting waiting,
-    Panels panels) {
+    Panels panels,
+    FilePreviews previews) {
 
   /** The Agent view's sidebar width until the user drags it (ADR 0114). */
   public static final int SIDEBAR = 280;
@@ -92,6 +95,7 @@ public record Agent(
     Objects.requireNonNull(inspect, "inspect");
     Objects.requireNonNull(waiting, "waiting");
     Objects.requireNonNull(panels, "panels");
+    Objects.requireNonNull(previews, "previews");
     if (sessions.isEmpty()) {
       throw new IllegalArgumentException("the agent keeps at least one session");
     }
@@ -125,7 +129,8 @@ public record Agent(
         SessionHeader.State.EMPTY,
         Inspect.EMPTY,
         Waiting.EMPTY,
-        Panels.OPENING);
+        Panels.OPENING,
+        FilePreviews.EMPTY);
   }
 
   /** The session shown. */
@@ -184,7 +189,8 @@ public record Agent(
         header,
         inspect,
         waiting,
-        panels);
+        panels,
+        previews);
   }
 
   /**
@@ -197,7 +203,7 @@ public record Agent(
     list.add(Session.start("s" + made, m).titled(title));
     return new Agent(
         list, current, drafts, mode, model, effort, ready, made + 1, beside, cards, flipped,
-        library, view, sidebar, right, renaming, header, inspect, waiting, panels);
+        library, view, sidebar, right, renaming, header, inspect, waiting, panels, previews);
   }
 
   /** Showing session {@code id}; as is when no session has it. */
@@ -241,7 +247,8 @@ public record Agent(
         header.forgotten(id),
         inspect,
         waiting.forgotten(id),
-        panels);
+        panels,
+        previews.forgotten(id));
   }
 
   /** {@code text} typed in the session shown. */
@@ -262,7 +269,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, map, mode, model, effort, ready, made, beside, cards, flipped, library,
-        view, sidebar, right, renaming, header, inspect, waiting, panels);
+        view, sidebar, right, renaming, header, inspect, waiting, panels, previews);
   }
 
   /** The next request runs in {@code m}, and the session shown says so too. */
@@ -290,7 +297,8 @@ public record Agent(
         header,
         inspect,
         waiting,
-        panels);
+        panels,
+        previews);
   }
 
   /** The next request runs on {@code m}, thinking at {@code e}. */
@@ -300,7 +308,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, drafts, mode, m, e, ready, made, beside, cards, flipped, library, view,
-        sidebar, right, renaming, header, inspect, waiting, panels);
+        sidebar, right, renaming, header, inspect, waiting, panels, previews);
   }
 
   /**
@@ -331,7 +339,8 @@ public record Agent(
             header,
             inspect,
             waiting,
-            panels);
+            panels,
+            previews);
   }
 
   /** Whether a model is ready to run a request at all. */
@@ -340,7 +349,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, r, made, beside, cards, flipped,
-            library, view, sidebar, right, renaming, header, inspect, waiting, panels);
+            library, view, sidebar, right, renaming, header, inspect, waiting, panels, previews);
   }
 
   /** Whether the Editor view shows the sessions beside the code. */
@@ -349,7 +358,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, shown, cards, flipped,
-            library, view, sidebar, right, renaming, header, inspect, waiting, panels);
+            library, view, sidebar, right, renaming, header, inspect, waiting, panels, previews);
   }
 
   /** The Agent view shown, or the Editor view. */
@@ -358,7 +367,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, shown, sidebar, right, renaming, header, inspect, waiting, panels);
+            library, shown, sidebar, right, renaming, header, inspect, waiting, panels, previews);
   }
 
   /** Whether the Agent view shows its right-hand panel, the session's overview. */
@@ -367,7 +376,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, sidebar, shown, renaming, header, inspect, waiting, panels);
+            library, view, sidebar, shown, renaming, header, inspect, waiting, panels, previews);
   }
 
   /** Whether the view shown has its right-hand panel open: the overview, or the chat beside. */
@@ -385,7 +394,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-        library, view, sidebar, right, r, header, inspect, waiting, panels);
+        library, view, sidebar, right, r, header, inspect, waiting, panels, previews);
   }
 
   /**
@@ -408,7 +417,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, w, right, renaming, header, inspect, waiting, panels);
+            library, view, w, right, renaming, header, inspect, waiting, panels, previews);
   }
 
   /** With the right-hand panels {@code p} wide; this agent when they already are. */
@@ -417,7 +426,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, sidebar, right, renaming, header, inspect, waiting, p);
+            library, view, sidebar, right, renaming, header, inspect, waiting, p, previews);
   }
 
   /**
@@ -452,7 +461,8 @@ public record Agent(
         header,
         inspect,
         waiting,
-        panels);
+        panels,
+        previews);
   }
 
   /**
@@ -486,7 +496,8 @@ public record Agent(
         header,
         inspect,
         waiting,
-        panels);
+        panels,
+        previews);
   }
 
   /** What the user picked so far on the question call {@code call}. */
@@ -507,7 +518,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, drafts, mode, model, effort, ready, made, beside, map, flipped, library,
-        view, sidebar, right, renaming, header, inspect, waiting, panels);
+        view, sidebar, right, renaming, header, inspect, waiting, panels, previews);
   }
 
   private Agent withCurrent(int i) {
@@ -531,7 +542,8 @@ public record Agent(
         header,
         inspect,
         waiting,
-        panels);
+        panels,
+        previews);
   }
 
   /** Where session {@code id} is, or -1 when no session has it. */
@@ -576,7 +588,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, drafts, mode, model, effort, ready, made, beside, cards, set, library,
-        view, sidebar, right, renaming, header, inspect, waiting, panels);
+        view, sidebar, right, renaming, header, inspect, waiting, panels, previews);
   }
 
   /**
@@ -618,7 +630,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, sidebar, right, renaming, h, inspect, waiting, panels);
+            library, view, sidebar, right, renaming, h, inspect, waiting, panels, previews);
   }
 
   /** With {@code i} as what the Trajectory and Statistics tabs keep. */
@@ -627,7 +639,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, sidebar, right, renaming, header, i, waiting, panels);
+            library, view, sidebar, right, renaming, header, i, waiting, panels, previews);
   }
 
   /** With {@code w} as what waits in each session. */
@@ -636,6 +648,20 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, sidebar, right, renaming, header, inspect, w, panels);
+            library, view, sidebar, right, renaming, header, inspect, w, panels, previews);
+  }
+
+  /** With {@code p} as the files each session has open beside its chat. */
+  public Agent previews(FilePreviews p) {
+    return p.equals(previews)
+        ? this
+        : new Agent(
+            sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
+            library, view, sidebar, right, renaming, header, inspect, waiting, panels, p);
+  }
+
+  /** What the session shown has open beside its chat. */
+  public FilePreview preview() {
+    return previews.of(session().id());
   }
 }

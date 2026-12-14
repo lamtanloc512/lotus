@@ -24,9 +24,12 @@ import lotus.core.TextMeasurer;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.FilePreview;
+import lotus.studio.domain.agent.FilePreviewMessage;
 import lotus.studio.domain.agent.TrajectoryFixtures;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.window.WindowMessage;
+import lotus.studio.ui.agent.FilePreviewView;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,6 +81,41 @@ class StudioBench {
           "stream word, " + turns + " turns",
           app,
           i -> app.send(new AgentMessage.Event(id, new AgentEvent.Text("live", "word" + i + " "))));
+    }
+  }
+
+  /**
+   * A streamed word in a long session with a 5000-line file the session changed: the right-hand
+   * panel shut, on its Overview, then that file shown beside the chat as its text and as its diff,
+   * the Overview again and the file again, so warming up favours no case (ADR 0140).
+   */
+  @Test
+  void streamedWordsBesideAFile() throws IOException {
+    var text = javaFile(5000);
+    Files.writeString(root.resolve("Big.java"), text);
+    for (int turns : new int[] {100, 400}) {
+      var s = session(turns);
+      s = Session.apply(s, new AgentEvent.FileChanged("Big.java", javaFile(4000), text));
+      var app = agent(s.ask("One more"));
+      var id = app.state().agent().session().id();
+      Consumer<Integer> word =
+          i -> app.send(new AgentMessage.Event(id, new AgentEvent.Text("live", "word" + i + " ")));
+      report("stream, shut, " + turns, app, word);
+      app.send(new WindowMessage.ToggleRight()).settle();
+      report("stream, overview, " + turns, app, word);
+      app.send(new FilePreviewMessage.Open("Big.java", FilePreview.Mode.FILE)).settle();
+      int built = FilePreviewView.built;
+      report("stream, file 5000, " + turns, app, word);
+      app.send(new FilePreviewMessage.Mode("Big.java", FilePreview.Mode.DIFF)).settle();
+      report("stream, diff 5000, " + turns, app, word);
+      int rebuilt = FilePreviewView.built - built - 1;
+      app.send(new FilePreviewMessage.CloseShown()).settle();
+      report("stream, overview again, " + turns, app, word);
+      app.send(new FilePreviewMessage.Open("Big.java", FilePreview.Mode.FILE)).settle();
+      report("stream, file again, " + turns, app, word);
+      app.send(new FilePreviewMessage.Mode("Big.java", FilePreview.Mode.DIFF)).settle();
+      report("stream, diff again, " + turns, app, word);
+      System.out.printf("BENCH panels built while streaming: %d%n", rebuilt);
     }
   }
 

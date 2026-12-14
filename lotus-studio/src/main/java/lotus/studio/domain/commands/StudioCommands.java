@@ -13,6 +13,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.Efforts;
+import lotus.studio.domain.agent.FilePreviewMessage;
 import lotus.studio.domain.agent.HeaderMessage;
 import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.diagnostics.DiagnosticsMessage;
@@ -121,7 +122,10 @@ public final class StudioCommands {
                     "file.close-tab",
                     "Close Tab",
                     "File",
-                    s -> s.editors().current().map(t -> new PanesMessage.CloseHere())),
+                    s ->
+                        previewing(s)
+                            ? Optional.of(new FilePreviewMessage.CloseShown())
+                            : s.editors().current().map(t -> new PanesMessage.CloseHere())),
                 Command.when(
                     "file.rename",
                     "Rename…",
@@ -184,6 +188,14 @@ public final class StudioCommands {
                     s ->
                         s.agent().session().busy()
                             ? Optional.of(new AgentMessage.Background())
+                            : Optional.empty()),
+                Command.when(
+                    "agent.close-preview",
+                    "Close File Preview",
+                    "Agent",
+                    s ->
+                        previewing(s)
+                            ? Optional.of(new FilePreviewMessage.CloseShown())
                             : Optional.empty()),
                 Command.when(
                     "agent.effort-cycle", "Change Effort", "Agent", StudioCommands::effort),
@@ -1151,5 +1163,13 @@ public final class StudioCommands {
       out.put(platform, Keymap.of(rules));
     }
     return Map.copyOf(out);
+  }
+
+  /**
+   * Whether the Agent view shows a file beside the chat (ADR 0140): Close Tab and Close File
+   * Preview then close it.
+   */
+  private static boolean previewing(Studio s) {
+    return s.agent().view() && s.agent().right() && s.agent().preview().viewing();
   }
 }

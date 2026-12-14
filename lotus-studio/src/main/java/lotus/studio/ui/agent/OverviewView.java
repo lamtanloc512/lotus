@@ -25,6 +25,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.ContextUse;
+import lotus.studio.domain.agent.FilePreview;
 import lotus.studio.domain.agent.HeaderMessage;
 import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.agent.Overview;
@@ -55,8 +56,26 @@ public final class OverviewView {
 
   private OverviewView() {}
 
-  /** The panel for {@code s}. */
+  /** The panel for {@code s}, as the Editor view shows it beside the code. */
   public static Node.Box<Message> panel(Studio s, Kit<Message> k) {
+    return panel(s, k, false);
+  }
+
+  /**
+   * The panel for {@code s}; with {@code files}, as the Agent view shows it, a tab after the
+   * Overview and Timeline for each file the session has open, the shown one in the body ({@link
+   * FilePreviewView}, ADR 0140).
+   */
+  public static Node.Box<Message> panel(Studio s, Kit<Message> k, boolean files) {
+    var open = files ? s.agent().preview() : FilePreview.EMPTY;
+    var shown = open.current();
+    if (shown.isEmpty()) {
+      return sectioned(s, k, open);
+    }
+    return FilePreviewView.panel(s, open, shown.get(), () -> strip(false, open, k), k);
+  }
+
+  private static Node.Box<Message> sectioned(Studio s, Kit<Message> k, FilePreview open) {
     var ui = k.ui();
     var t = k.theme();
     var session = s.agent().session();
@@ -175,20 +194,25 @@ public final class OverviewView {
         timeline
             ? TimelineView.panel(s, k).grow(1).key("timeline")
             : ui.column(sections).scrollY().grow(1).height(0).clip().key("sections");
-    return ui.column(strip(timeline, k).key("strip"), k.separator().key("rule"), body)
+    return ui.column(strip(timeline, open, k).key("strip"), k.separator().key("rule"), body)
         .background(t.background());
   }
 
-  /** The tabs, the Overview and the Timeline (ADR 0124), and the button that reads the setup. */
-  private static Node<Message> strip(boolean timeline, Kit<Message> k) {
+  /**
+   * The tabs, the Overview and the Timeline (ADR 0124) and the files open beside the chat (ADR
+   * 0140), and the button that reads the setup.
+   */
+  private static Node<Message> strip(boolean timeline, FilePreview open, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
-    var tabs =
+    boolean overview = !timeline && !open.viewing();
+    var tabs = new ArrayList<Node.Keyed<Message>>(2 + open.tabs().size());
+    tabs.addAll(
         List.<Node.Keyed<Message>>of(
             k.tab(
-                    k.tabIcon(Icons.LIST, !timeline),
+                    k.tabIcon(Icons.LIST, overview),
                     "Overview",
-                    !timeline,
+                    overview,
                     false,
                     ui.row(),
                     (Message) new TimelineMessage.Overview())
@@ -200,7 +224,8 @@ public final class OverviewView {
                     false,
                     ui.row(),
                     (Message) new TimelineMessage.Show())
-                .key("timeline"));
+                .key("timeline")));
+    tabs.addAll(FilePreviewView.tabs(open, k));
     var reload =
         k.iconButton(
             Icons.REFRESH,
