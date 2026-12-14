@@ -98,7 +98,8 @@ XcursorImage* scaleCursorImage(XcursorImage* image, int targetWidth) {
 int WindowManagerX11::_xerrorhandler(Display* dsp, XErrorEvent* error) {
     char errorstring[0x100];
     XGetErrorText(dsp, error->error_code, errorstring, sizeof(errorstring));
-    fprintf(stderr, "X Error: %s\n", errorstring);
+    fprintf(stderr, "X Error: %s (request %d.%d, resource 0x%lx)\n", errorstring,
+            error->request_code, error->minor_code, error->resourceid);
     fflush(stderr);
     return 0;
 }
