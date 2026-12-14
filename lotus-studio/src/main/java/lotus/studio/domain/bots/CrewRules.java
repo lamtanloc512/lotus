@@ -33,7 +33,7 @@ public final class CrewRules {
 
   /** What an agent is told when the user has a dialog open already. */
   public static final String BUSY =
-      "The user has another dialog open in Lotus Studio; propose it again in a moment.";
+      "The user has another dialog open in Lotuspad; propose it again in a moment.";
 
   /** What a call that never reaches the window is told: no folder, or no such session. */
   public static String noSession(String session) {

@@ -266,6 +266,9 @@ public final class Lotuspad {
   }
 
   public static void main(String[] args) {
+    System.err.println(
+        "lotus-pad is deprecated (ADR 0144): Lotuspad is now built from lotus-studio,"
+            + " java -jar lotus-studio/target/quarkus-app/quarkus-run.jar [folder]");
     LogFile.attachIfPackaged();
     Startup.mark("main");
     Report.catchUncaught();

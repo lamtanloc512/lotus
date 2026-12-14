@@ -1,5 +1,5 @@
 #!/bin/bash
-# Writes Lotus Studio's AOT cache: launches the packaged app once on a folder, with an empty home, until its first frame,
+# Writes Lotuspad's AOT cache: launches the packaged app once on a folder, with an empty home, until its first frame,
 # and the JVM keeps the classes it loaded and linked, and its profiles, in the cache. A launch that reads the cache
 # (-XX:AOTCache) starts in about half the time. The cache holds for the runtime and the jars it was made with, so it
 # is made from the finished app, by the app's own launcher, in two runs: one that records what the launch uses
@@ -20,7 +20,7 @@ SCRATCH="$(mktemp -d)"
 trap 'rm -rf -- "$SCRATCH"' EXIT
 mkdir "$SCRATCH/home"
 rm -f -- "$CACHE"
-CONFIG="$SCRATCH/lotus-studio.aotconf"
+CONFIG="$SCRATCH/lotuspad.aotconf"
 BASE="${JAVA_TOOL_OPTIONS-}"
 
 export JAVA_TOOL_OPTIONS="${BASE:+$BASE }-XX:AOTMode=record -XX:AOTConfiguration=$(native "$CONFIG") \

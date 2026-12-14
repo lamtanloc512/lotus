@@ -118,6 +118,6 @@ class StudioRunButtonsTest {
     app.advance(Duration.ofMillis(200)).settle();
     assertThat(app.state().terminals().tabs()).isEmpty();
     assertThat(app.state().tasks().last()).isEmpty();
-    assertThat(app.dump()).contains("Lotus Studio cannot tell how to run this");
+    assertThat(app.dump()).contains("Lotuspad cannot tell how to run this");
   }
 }

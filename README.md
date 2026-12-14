@@ -74,7 +74,7 @@ carries its own Java runtime, so there is nothing else to install. Report what b
 
 Lotuspad follows the system's light or dark mode. `--dark` or `--light` overrides it.
 
-From the next release the editor is Lotus Studio, Lotuspad rebuilt in layers ([ADR 0144](docs/adr/0144-lotus-studio-replaces-lotuspad.md)): the files are named `LotusStudio-<version>-…` with the same endings, and `lotus-studio [folder | file]` opens a folder or a file.
+From the next release Lotuspad is built from `lotus-studio`, Lotuspad rebuilt in layers ([ADR 0144](docs/adr/0144-lotuspad-built-from-lotus-studio.md)); the files keep their names, it installs over the old one, and `lotuspad [folder | file]` opens a folder or a file. The first implementation, `lotus-pad`, is deprecated.
 
 <details>
 <summary><b>Build from source</b></summary>

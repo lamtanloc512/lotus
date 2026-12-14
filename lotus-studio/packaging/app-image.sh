@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds Lotus Studio as a jpackage app image for the machine it runs on (Linux, or Windows under Git Bash): its own
-# Java 25 runtime, the launcher LotusStudio, the Quarkus app it starts, and lotus-agent, the agent from a terminal.
+# Builds Lotuspad as a jpackage app image for the machine it runs on (Linux, or Windows under Git Bash): its own
+# Java 25 runtime, the launcher Lotuspad, the Quarkus app it starts, and lotus-agent, the agent from a terminal.
 # Linux's AppImage and the Windows installer and zip are made from it; macOS has its own script (macos/build-app.sh).
 # jpackage builds only for its own OS and CPU, and the Quarkus app names the jars it was built with (Skia's for this
 # machine among them), so each release builds on its own runner. The launcher reads an AOT cache made by one launch of
@@ -23,13 +23,13 @@ esac
 APP="$REPO/lotus-studio/target/quarkus-app"
 [ -f "$APP/quarkus-run.jar" ] || { echo "build lotus-studio first: $APP is missing" >&2; exit 2; }
 
-ICON="$HERE/linux/lotus-studio.png"
-[ "$OS" = windows ] && ICON="$HERE/windows/LotusStudio.ico"
+ICON="$HERE/linux/lotuspad.png"
+[ "$OS" = windows ] && ICON="$HERE/windows/Lotuspad.ico"
 mkdir -p "$DEST"
-rm -rf -- "${DEST:?}/LotusStudio"
+rm -rf -- "${DEST:?}/Lotuspad"
 # the runtime is jpackage's default set of modules and keeps bin/java: lotus-agent and the managed language servers
-# (JDT LS, Metals) run on the Java Lotus Studio runs on
-"${JAVA_BIN}jpackage" --type app-image --name LotusStudio --app-version "$VERSION" \
+# (JDT LS, Metals) run on the Java Lotuspad runs on
+"${JAVA_BIN}jpackage" --type app-image --name Lotuspad --app-version "$VERSION" \
   --vendor "The Lotus contributors" --copyright "Apache-2.0" \
   --description "A code editor and coding-agent harness" \
   --input "$(native "$APP")" --main-jar quarkus-run.jar \
@@ -39,13 +39,13 @@ rm -rf -- "${DEST:?}/LotusStudio"
   --java-options -XX:ZUncommitDelay=30 \
   --jlink-options "--strip-debug --no-man-pages --no-header-files --generate-cds-archive" \
   --icon "$(native "$ICON")" --dest "$(native "$DEST")"
-IMAGE="$DEST/LotusStudio"
+IMAGE="$DEST/Lotuspad"
 cp "$REPO/LICENSE" "$REPO/NOTICE" "$IMAGE/"
 
 if [ "$OS" = windows ]; then
-  RUNTIME="$IMAGE/runtime" APPDIR="$IMAGE/app" LAUNCHER="$IMAGE/LotusStudio.exe" ACCESSKIT=accesskit.dll
+  RUNTIME="$IMAGE/runtime" APPDIR="$IMAGE/app" LAUNCHER="$IMAGE/Lotuspad.exe" ACCESSKIT=accesskit.dll
 else
-  RUNTIME="$IMAGE/lib/runtime" APPDIR="$IMAGE/lib/app" LAUNCHER="$IMAGE/bin/LotusStudio" ACCESSKIT=libaccesskit.so
+  RUNTIME="$IMAGE/lib/runtime" APPDIR="$IMAGE/lib/app" LAUNCHER="$IMAGE/bin/Lotuspad" ACCESSKIT=libaccesskit.so
 fi
 
 # lotus-agent [-C folder] [--mode m] [--yes] [--json] [--session file] request…, or lotus-agent acp for editors (ACP):
@@ -79,13 +79,13 @@ else
 fi
 
 if [ "$OS" = linux ]; then
-  cp "$HERE/linux/lotus-studio.png" "$IMAGE/lotus-studio.png"
-  cp "$HERE/linux/lotus-studio.desktop" "$IMAGE/lotus-studio.desktop"
+  cp "$HERE/linux/lotuspad.png" "$IMAGE/lotuspad.png"
+  cp "$HERE/linux/lotuspad.desktop" "$IMAGE/lotuspad.desktop"
   cp "$HERE/linux/install.sh" "$IMAGE/install.sh"
   chmod +x "$IMAGE/install.sh"
 fi
 
-if [ "${NO_AOT-}" != 1 ] && "$HERE/train-aot.sh" "$APPDIR/LotusStudio.aot" "$REPO" "$LAUNCHER"; then
-  printf 'java-options=-XX:AOTCache=$APPDIR/LotusStudio.aot\n' >>"$APPDIR/LotusStudio.cfg"
+if [ "${NO_AOT-}" != 1 ] && "$HERE/train-aot.sh" "$APPDIR/Lotuspad.aot" "$REPO" "$LAUNCHER"; then
+  printf 'java-options=-XX:AOTCache=$APPDIR/Lotuspad.aot\n' >>"$APPDIR/Lotuspad.cfg"
 fi
 echo "$IMAGE"

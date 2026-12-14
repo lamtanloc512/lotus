@@ -105,7 +105,7 @@ public final class StudioView {
             ui.row(
                 ui.spacer(),
                 ui.column(
-                        k.heading("Lotus Studio", Type.XL),
+                        k.heading("Lotuspad", Type.XL),
                         k.muted("A plain text editor, built with lotus-ui."),
                         k.space(2),
                         hint(k, "mod-n", "New file"),

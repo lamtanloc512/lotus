@@ -12,7 +12,7 @@
 
     <artifactId>lotus-pad</artifactId>
     <name>lotus.pad</name>
-    <description>Lotuspad: a Notepad++-style text editor built on lotus-ui</description>
+    <description>Deprecated (ADR 0144): the first Lotuspad, kept only while lotus-parity draws it beside lotus-studio, which is now shipped as Lotuspad</description>
 
     <dependencies>
         <dependency>

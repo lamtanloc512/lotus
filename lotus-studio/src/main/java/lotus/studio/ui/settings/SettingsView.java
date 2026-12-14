@@ -293,7 +293,7 @@ public final class SettingsView {
     int rules = user.keys().rules().size();
     var about =
         user.file().isEmpty()
-            ? "This Lotus Studio was started without a key map file."
+            ? "This Lotuspad was started without a key map file."
             : (rules == 0
                     ? "Your keys over the defaults"
                     : rules == 1 ? "1 rule over the defaults" : rules + " rules over the defaults")

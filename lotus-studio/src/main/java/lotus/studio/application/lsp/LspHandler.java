@@ -708,16 +708,15 @@ public final class LspHandler implements Handler<LspMessage> {
                   noted,
                   Kit.Tone.INFO,
                   title,
-                  "Lotus Studio can download " + x.server() + " and keep it up to date.",
+                  "Lotuspad can download " + x.server() + " and keep it up to date.",
                   Optional.of(new Toasts.Action("Install", new ServersMessage.Install(language))))
               : Notify.show(
                   noted,
                   Kit.Tone.INFO,
                   title,
                   x.install()
-                      .map(line -> "Lotus Studio can install " + x.server() + " with: " + line)
-                      .orElse(
-                          "Install " + x.server() + " and Lotus Studio starts it for these files."),
+                      .map(line -> "Lotuspad can install " + x.server() + " with: " + line)
+                      .orElse("Install " + x.server() + " and Lotuspad starts it for these files."),
                   x.install()
                       .map(line ->
                           new Toasts.Action(

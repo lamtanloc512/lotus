@@ -114,12 +114,12 @@ public final class CrewDesk implements Crew, Performer<AnswerCrew> {
     } catch (TimeoutException e) {
       return call.waitsOnUser()
           ? "The user did not answer in time; propose it again later."
-          : "Lotus Studio did not answer in time.";
+          : "Lotuspad did not answer in time.";
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       return "The call was stopped.";
     } catch (ExecutionException e) {
-      return "Lotus Studio could not answer: " + e.getCause().getMessage();
+      return "Lotuspad could not answer: " + e.getCause().getMessage();
     } finally {
       waiting.remove(id);
     }

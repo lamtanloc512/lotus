@@ -94,7 +94,7 @@ public final class TrustHandler implements Handler<TrustMessage> {
         Kit.Tone.WARNING,
         "This project's settings run programs",
         q.source().file()
-            + " names programs to run. Lotus Studio uses its other settings until you trust it.",
+            + " names programs to run. Lotuspad uses its other settings until you trust it.",
         Optional.of(new Toasts.Action("Review", new TrustMessage.Show(List.of(q)))));
   }
 

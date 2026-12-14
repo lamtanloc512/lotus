@@ -139,7 +139,7 @@ class StudioEditorCommandsTest {
     var app = opened();
     app.key("mod-k").key("mod-s").settle();
     assertThat(app.state().editors().current().map(Tab::file)).contains(folder.keymap());
-    assertThat(Files.readString(folder.keymap())).contains("Lotus Studio's key map");
+    assertThat(Files.readString(folder.keymap())).contains("Lotuspad's key map");
     app.key("mod-shift-p").settle();
     app.type("Open Default Key Bindings").settle();
     app.key("enter").settle();

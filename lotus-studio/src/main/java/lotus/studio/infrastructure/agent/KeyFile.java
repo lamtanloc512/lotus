@@ -69,7 +69,7 @@ public final class KeyFile {
       props.setProperty(property(p), key.strip());
     }
     var out = new StringWriter();
-    props.store(out, "Lotus Studio's API keys");
+    props.store(out, "Lotuspad's API keys");
     AtomicFile.writePrivateString(file, out.toString());
   }
 

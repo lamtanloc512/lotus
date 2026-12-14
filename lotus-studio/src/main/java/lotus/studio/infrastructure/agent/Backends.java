@@ -532,7 +532,7 @@ public final class Backends implements AgentPort, AutoCloseable {
     if (keys.fromEnvironment(provider)) {
       account = "Key from " + KeyFile.variable(provider).orElse("the environment");
     } else if (!key.isEmpty()) {
-      account = "Key kept in Lotus Studio's folder";
+      account = "Key kept in Lotuspad's folder";
     } else if (provider == AgentSettings.Provider.OPENAI
         && SettingsAgent.local(model.get())
         && model.get().provider() == provider) {

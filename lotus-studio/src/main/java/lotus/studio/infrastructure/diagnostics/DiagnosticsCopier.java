@@ -44,7 +44,7 @@ public final class DiagnosticsCopier implements Performer<CopyDiagnostics> {
   static String text(Path log) {
     var rt = Runtime.getRuntime();
     var out =
-        new StringBuilder("Lotus Studio diagnostics, ")
+        new StringBuilder("Lotuspad diagnostics, ")
             .append(LocalDateTime.now().withNano(0))
             .append("\nJava ")
             .append(Runtime.version())

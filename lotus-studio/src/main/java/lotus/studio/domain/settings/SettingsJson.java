@@ -42,7 +42,7 @@ public final class SettingsJson {
 
   /** The settings in {@code s} that differ from their defaults, as a {@code settings.json}. */
   public static String print(Settings s) {
-    return "// Lotus Studio settings: what differs from the defaults (Settings › General ›"
+    return "// Lotuspad settings: what differs from the defaults (Settings › General ›"
         + " Defaults).\n"
         + "// Saving this file applies it.\n"
         + json(values(s))
@@ -76,7 +76,7 @@ public final class SettingsJson {
     } else {
       values.put(key, value);
     }
-    return "// This project's Lotus Studio settings, laid over the user's.\n" + json(values) + "\n";
+    return "// This project's Lotuspad settings, laid over the user's.\n" + json(values) + "\n";
   }
 
   /** Whether the files {@code a} and {@code b} set the same values, whatever their layout. */
@@ -88,7 +88,7 @@ public final class SettingsJson {
   public static String defaults() {
     var out =
         new StringBuilder(
-            "// Lotus Studio's default settings. Copy what you want to change into your"
+            "// Lotuspad's default settings. Copy what you want to change into your"
                 + " settings.json\n"
                 + "// (Settings › General › Open); this file is written again each time it is"
                 + " opened.\n"

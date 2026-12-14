@@ -74,7 +74,7 @@ Mỗi bản mang sẵn Java runtime riêng, nên không cần cài gì thêm. G�
 
 Lotuspad theo chế độ sáng hay tối của hệ thống. `--dark` hoặc `--light` để chọn khác.
 
-Từ bản phát hành tới, editor là Lotus Studio, Lotuspad dựng lại theo từng tầng ([ADR 0144](docs/adr/0144-lotus-studio-replaces-lotuspad.vi.md)): các file mang tên `LotusStudio-<version>-…` với cùng đuôi, và `lotus-studio [thư mục | file]` mở một thư mục hay một file.
+Từ bản phát hành tới, Lotuspad được build từ `lotus-studio`, tức Lotuspad dựng lại theo từng tầng ([ADR 0144](docs/adr/0144-lotuspad-built-from-lotus-studio.vi.md)); tên file giữ nguyên, bản mới cài đè bản cũ, và `lotuspad [thư mục | file]` mở một thư mục hay một file. Bản hiện thực đầu tiên, `lotus-pad`, đã deprecated.
 
 <details>
 <summary><b>Build từ mã nguồn</b></summary>

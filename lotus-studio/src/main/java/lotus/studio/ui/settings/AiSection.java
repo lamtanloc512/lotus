@@ -218,7 +218,7 @@ public final class AiSection {
             said
                 + ". OpenCode's own server runs the agent with its own tools and signs in by"
                 + " itself, with your OpenCode Console account: the page opens in your browser,"
-                + " and Lotus Studio never sees the account's keys. OpenCode reads its own MCP"
+                + " and Lotuspad never sees the account's keys. OpenCode reads its own MCP"
                 + " servers and skills.",
             Actions.button(
                 k,

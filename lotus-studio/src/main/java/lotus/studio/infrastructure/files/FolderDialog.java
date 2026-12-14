@@ -46,14 +46,13 @@ public final class FolderDialog implements Performer<ChooseFolder> {
   /** Linux's dialogs, in the order tried: GNOME's zenity, then KDE's kdialog. */
   static final List<List<String>> LINUX =
       List.of(
-          List.of(
-              "zenity", "--file-selection", "--directory", "--title=Open a folder in Lotus Studio"),
+          List.of("zenity", "--file-selection", "--directory", "--title=Open a folder in Lotuspad"),
           List.of(
               "kdialog",
               "--getexistingdirectory",
               System.getProperty("user.home"),
               "--title",
-              "Open a folder in Lotus Studio"));
+              "Open a folder in Lotuspad"));
 
   /** The first of {@code commands} that starts; says which to install when none is there. */
   private static Process start(List<List<String>> commands) throws IOException {
@@ -76,7 +75,7 @@ public final class FolderDialog implements Performer<ChooseFolder> {
           List.of(
               "osascript",
               "-e",
-              "POSIX path of (choose folder with prompt \"Open a folder in Lotus Studio\")");
+              "POSIX path of (choose folder with prompt \"Open a folder in Lotuspad\")");
       case LINUX -> LINUX.getFirst();
       case WINDOWS ->
           List.of(
@@ -93,7 +92,7 @@ public final class FolderDialog implements Performer<ChooseFolder> {
               try {
                 Add-Type -AssemblyName System.Windows.Forms
                 $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-                $dialog.Description = 'Open a folder in Lotus Studio'
+                $dialog.Description = 'Open a folder in Lotuspad'
                 if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $dialog.SelectedPath }
                 else { exit 1 }
               } catch {
