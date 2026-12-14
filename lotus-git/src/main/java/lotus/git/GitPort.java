@@ -36,8 +36,8 @@ public interface GitPort {
   Optional<Path> root(Path folder) throws IOException;
 
   /**
-   * The working tree's branch and changed files ({@link Git.Args#STATUS}). Untracked folders are
-   * one entry.
+   * The working tree's branch and changed files ({@link Git.Args#STATUS}). Every untracked file is
+   * an entry, those in an untracked folder too.
    */
   Git.Status status(Path root) throws IOException;
 

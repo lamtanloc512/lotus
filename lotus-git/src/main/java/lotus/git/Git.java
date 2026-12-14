@@ -39,9 +39,19 @@ public final class Git {
 
     private Args() {}
 
-    /** What {@link Git#status} reads. Read only: takes no lock in the repository. */
+    /**
+     * What {@link Git#status} reads. Read only: takes no lock in the repository. Every untracked
+     * file is an entry of its own, those in an untracked folder too, so each can be staged alone;
+     * an ignored folder is still not walked.
+     */
     public static final List<String> STATUS =
-        List.of("--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch");
+        List.of(
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--branch",
+            "--untracked-files=all");
 
     /**
      * {@link #STATUS} with the files and folders {@code .gitignore} leaves out, as {@link Ignored}
@@ -57,6 +67,7 @@ public final class Git {
             "--porcelain=v2",
             "-z",
             "--branch",
+            "--untracked-files=all",
             "--ignored=matching");
 
     /**

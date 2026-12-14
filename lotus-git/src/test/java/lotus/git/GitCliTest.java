@@ -129,6 +129,28 @@ class GitCliTest {
   }
 
   @Test
+  void anUntrackedFolderListsEachFileItHoldsAndAnIgnoredOneStaysOneEntry(@TempDir Path tmp)
+      throws IOException {
+    var repo = Repos.init(tmp.resolve("repo"));
+    write(repo.resolve(".gitignore"), "build\n");
+    write(repo.resolve("artifacts/a.txt"), "a\n");
+    write(repo.resolve("artifacts/sub/b.txt"), "b\n");
+    write(repo.resolve("build/out.class"), "x\n");
+
+    for (boolean ignored : new boolean[] {false, true}) {
+      var entries = engine.status(repo, ignored).entries();
+      assertThat(entries)
+          .filteredOn(e -> e instanceof Untracked)
+          .extracting(Git.Entry::path)
+          .contains("artifacts/a.txt", "artifacts/sub/b.txt")
+          .doesNotContain("artifacts/");
+    }
+    assertThat(engine.status(repo, true).entries())
+        .filteredOn(e -> e instanceof Ignored)
+        .containsExactly(new Ignored("build/"));
+  }
+
+  @Test
   void anIgnoredFolderIsOneEntryWhateverItHolds(@TempDir Path tmp) throws IOException {
     var repo = Repos.init(tmp.resolve("repo"));
     write(repo.resolve(".gitignore"), "node_modules\n");
@@ -173,10 +195,18 @@ class GitCliTest {
             new Changed("added.txt", Change.ADDED, Change.UNMODIFIED),
             new Renamed("moved.txt", "ren.txt", Change.RENAMED, Change.UNMODIFIED),
             new Untracked("fresh.txt"),
-            new Untracked("fresh dir/"));
+            new Untracked("fresh dir/in.txt"));
 
     var withIgnored =
-        Git.status(git(repo, "status", "--porcelain=v2", "-z", "--branch", "--ignored=matching"));
+        Git.status(
+            git(
+                repo,
+                "status",
+                "--porcelain=v2",
+                "-z",
+                "--branch",
+                "--untracked-files=all",
+                "--ignored=matching"));
     assertThat(withIgnored.entries()).contains(new Ignored("noise.log"), new Ignored("build/"));
     assertThat(engine.status(repo, true)).isEqualTo(withIgnored);
     assertThat(engine.status(repo, false)).isEqualTo(engine.status(repo));

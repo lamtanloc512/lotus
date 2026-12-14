@@ -506,7 +506,9 @@ class PanesTest {
 
     var tabA = at(app, Panes.tabKey(left, a));
     app.down(tabA.x(), tabA.y()).hover(tabA.x() + 30, tabA.y() + 10).settle();
-    assertThat(app.cursor()).as("a tab moves; nothing is resized").isEqualTo(Cursor.ARROW);
+    assertThat(app.cursor())
+        .as("a tab moves under the closed hand (ADR 0137); nothing is resized")
+        .isEqualTo(Cursor.MOVE);
     var onB = at(app, Panes.tabKey(other, b));
     app.hover(onB.x(), onB.y()).settle();
     var drop = app.state().panes().drop().orElseThrow();
