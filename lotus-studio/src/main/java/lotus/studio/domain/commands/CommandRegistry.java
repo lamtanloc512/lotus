@@ -2,11 +2,14 @@ package lotus.studio.domain.commands;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import lotus.api.Platform;
 
 /**
@@ -84,9 +87,28 @@ public record CommandRegistry<S, M>(List<Command<S, M>> commands) {
   }
 
   /** The command named {@code id}, if registered. */
+  @SuppressWarnings("unchecked") // the index was built from this registry's own commands
   public Optional<Command<S, M>> find(Command.Id id) {
-    return commands.stream().filter(c -> c.id().equals(id)).findFirst();
+    var index = INDEX.get();
+    if (index == null || index.commands() != commands) {
+      var byId = new HashMap<Command.Id, Command<?, ?>>(commands.size() * 2);
+      for (var c : commands) {
+        byId.put(c.id(), c);
+      }
+      index = new Index(commands, byId);
+      INDEX.set(index);
+    }
+    return Optional.ofNullable((Command<S, M>) index.byId().get(id));
   }
+
+  /** The commands of the registry asked last, by id. */
+  private record Index(List<?> commands, Map<Command.Id, Command<?, ?>> byId) {}
+
+  /**
+   * The index of the registry {@link #find} was asked of last, so finding the commands of the key
+   * map every frame costs a lookup each, not a walk of the registry.
+   */
+  private static final AtomicReference<Index> INDEX = new AtomicReference<>();
 
   /**
    * The key bindings to put on a box for {@code context} in {@code state}: each binding, of one

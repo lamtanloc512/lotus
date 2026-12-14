@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Axis;
+import lotus.api.Handler;
 import lotus.api.Insets;
 import lotus.api.Keystroke;
 import lotus.api.Node;
@@ -312,8 +313,11 @@ public final class StudioView {
    * it is open, whatever has focus, an open menu, and Inline Assist, whose answer ⌘↩ accepts.
    */
   private static Node.Box<Message> keys(Node.Box<Message> root, Studio s) {
-    for (var key : StudioCommands.REGISTRY.keys(s.commands().keymap(), Keymap.Context.APP, s)) {
-      root = root.onKey(key.keystroke(), key.message());
+    var bound = StudioCommands.REGISTRY.keys(s.commands().keymap(), Keymap.Context.APP, s);
+    var handlers = new ArrayList<Handler<Message>>(root.handlers().size() + bound.size() + 3);
+    handlers.addAll(root.handlers());
+    for (var key : bound) {
+      handlers.add(new Handler.OnKey<>(key.keystroke(), key.message()));
     }
     var escape = SetupForm.escape(s);
     if (escape.isEmpty()) {
@@ -329,11 +333,12 @@ public final class StudioView {
       escape = InlineView.escape(s);
     }
     if (escape.isPresent()) {
-      root = root.onKey("escape", escape.get());
+      handlers.add(new Handler.OnKey<>("escape", escape.get()));
     }
     for (var accept : InlineView.accept(s).stream().toList()) {
-      root = root.onKey("mod-enter", accept);
+      handlers.add(new Handler.OnKey<>("mod-enter", accept));
     }
-    return root.onChord(CommandsMessage.Waiting::new);
+    handlers.add(new Handler.OnChord<>(CommandsMessage.Waiting::new));
+    return new Node.Box<>(root.axis(), root.children(), root.style(), handlers);
   }
 }

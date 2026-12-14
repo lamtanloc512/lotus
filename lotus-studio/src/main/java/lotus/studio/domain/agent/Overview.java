@@ -258,8 +258,8 @@ public final class Overview {
     var out = new ArrayList<Changed>();
     for (var path : new TreeSet<>(s.changes().keySet())) {
       FileChange c = s.changes().get(path);
-      int[] counts = c.counts();
-      out.add(new Changed(c.path(), counts[0], counts[1], c.created(), c.deleted()));
+      var counts = ChangeCounts.of(c);
+      out.add(new Changed(c.path(), counts.added(), counts.removed(), c.created(), c.deleted()));
     }
     return out;
   }

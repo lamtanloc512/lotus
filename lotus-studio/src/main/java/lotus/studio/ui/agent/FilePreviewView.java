@@ -19,6 +19,7 @@ import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.ChangeCounts;
 import lotus.studio.domain.agent.FilePreview;
 import lotus.studio.domain.agent.FilePreviewMessage;
 import lotus.studio.domain.editor.Contents;
@@ -170,11 +171,11 @@ public final class FilePreviewView {
   private static Node<Message> diffBody(Studio s, String path, FileChange change, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
-    var n = change.counts();
+    var n = ChangeCounts.of(change);
     var totals =
         ui.row(
-                k.text("+" + n[0], Type.XS).color(t.success()),
-                k.text("−" + n[1], Type.XS).color(t.destructive()))
+                k.text("+" + n.added(), Type.XS).color(t.success()),
+                k.text("−" + n.removed(), Type.XS).color(t.destructive()))
             .gap(t.space(1.5f))
             .align(Align.CENTER)
             .padding(Insets.symmetric(t.space(1.5f), t.space(3)));

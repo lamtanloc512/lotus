@@ -72,6 +72,22 @@ class CommandRegistryLawsTest {
   }
 
   @Property(tries = 300)
+  void findIsTheCommandOfThatIdWhicheverRegistryWasAskedBefore(
+      @ForAll("registries") CommandRegistry<Integer, String> a,
+      @ForAll("registries") CommandRegistry<Integer, String> b,
+      @ForAll("keymaps") Keymap keymap) {
+    for (var bind : keymap.bindings()) {
+      for (var registry : List.of(a, b, a)) {
+        var walked =
+            registry.commands().stream().filter(c -> c.id().equals(bind.command())).findFirst();
+        var found = registry.find(bind.command());
+        assertThat(found).isEqualTo(walked);
+        found.ifPresent(c -> assertThat(c).isSameAs(walked.get()));
+      }
+    }
+  }
+
+  @Property(tries = 300)
   void unknownIdsAreProblems(
       @ForAll("registries") CommandRegistry<Integer, String> registry,
       @ForAll("keymaps") Keymap keymap,
