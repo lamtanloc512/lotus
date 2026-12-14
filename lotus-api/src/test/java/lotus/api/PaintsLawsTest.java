@@ -74,6 +74,27 @@ class PaintsLawsTest {
     assertThat(paints.between(from, to)).isEqualTo(expected);
   }
 
+  @Property
+  void movedEqualsThePaintsMovedOneByOne(
+      @ForAll("ranges") List<Paints.Paint> ranges,
+      @ForAll("bounds") int[] range,
+      @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 12) int typed) {
+    var paints = Paints.of(ranges);
+    int from = Math.min(range[0], range[1]);
+    int to = Math.max(range[0], range[1]);
+    int shift = typed - (to - from);
+    var expected = new ArrayList<Paints.Paint>();
+    for (int i = 0; i < paints.size(); i++) {
+      var p = paints.get(i);
+      if (p.end() < from) {
+        expected.add(p);
+      } else if (p.start() > to) {
+        expected.add(new Paints.Paint(p.start() + shift, p.end() + shift, p.style()));
+      }
+    }
+    assertThat(paints.moved(from, to, shift)).isEqualTo(Paints.of(expected));
+  }
+
   @Provide
   Arbitrary<int[]> bounds() {
     return Arbitraries.integers().between(0, 70).array(int[].class).ofSize(2);

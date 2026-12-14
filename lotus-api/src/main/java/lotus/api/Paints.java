@@ -79,6 +79,47 @@ public final class Paints {
         : new Paints(Arrays.copyOf(s, n), Arrays.copyOf(e, n), Arrays.copyOf(st, n));
   }
 
+  /**
+   * These paints carried through an edit that replaced {@code from} to {@code to} with text {@code
+   * shift} characters longer (shorter when negative): a paint that ends before {@code from} stays,
+   * one that starts after {@code to} moves by {@code shift}, one that touches the replaced range is
+   * dropped. Costs a copy of three arrays, no object per paint. Law ({@code PaintsLawsTest}): it
+   * equals {@link #of} of the paints moved one by one under that rule.
+   */
+  public Paints moved(int from, int to, int shift) {
+    int n = starts.length;
+    if (n == 0) {
+      return this;
+    }
+    int keep = 0;
+    while (keep < n && ends[keep] < from) {
+      keep++;
+    }
+    int after = keep;
+    while (after < n && starts[after] <= to) {
+      after++;
+    }
+    if (after == keep && (shift == 0 || after == n)) {
+      return this;
+    }
+    int size = keep + n - after;
+    if (size == 0) {
+      return NONE;
+    }
+    var s = new int[size];
+    var e = new int[size];
+    var st = new Style[size];
+    System.arraycopy(starts, 0, s, 0, keep);
+    System.arraycopy(ends, 0, e, 0, keep);
+    System.arraycopy(styles, 0, st, 0, keep);
+    System.arraycopy(styles, after, st, keep, n - after);
+    for (int i = after, j = keep; i < n; i++, j++) {
+      s[j] = starts[i] + shift;
+      e[j] = ends[i] + shift;
+    }
+    return new Paints(s, e, st);
+  }
+
   /** How many paints. */
   public int size() {
     return starts.length;

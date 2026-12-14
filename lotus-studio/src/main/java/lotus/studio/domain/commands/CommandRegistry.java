@@ -2,6 +2,7 @@ package lotus.studio.domain.commands;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -95,11 +96,45 @@ public record CommandRegistry<S, M>(List<Command<S, M>> commands) {
    */
   public List<Key<M>> keys(Keymap keymap, Keymap.Context context, S state) {
     var out = new ArrayList<Key<M>>();
+    for (var b : bound(keymap, context)) {
+      b.command().message(state).ifPresent(m -> out.add(new Key<>(b.keystroke(), m)));
+    }
+    return List.copyOf(out);
+  }
+
+  /**
+   * A binding of {@code keymap} resolved to its registered command, before any state is asked.
+   *
+   * @param keystroke one stroke or a sequence, in {@link Keymap.Keys} normal form
+   * @param command the command it runs
+   * @param <S> the program's state
+   * @param <M> the program's message
+   */
+  public record Bound<S, M>(String keystroke, Command<S, M> command) {
+    public Bound {
+      Objects.requireNonNull(keystroke, "keystroke");
+      Objects.requireNonNull(command, "command");
+    }
+  }
+
+  /**
+   * The bindings in {@code context} of registered commands, in key map order: what {@link #keys}
+   * asks the state about. It reads no state, so a view keeps it while the key map stays. Law:
+   * {@code keys(k, c, s)} is {@code bound(k, c)} with each command's message in {@code s}, those
+   * that cannot run left out.
+   */
+  public List<Bound<S, M>> bound(Keymap keymap, Keymap.Context context) {
+    var byId = new HashMap<Command.Id, Command<S, M>>(commands.size() * 2);
+    for (var c : commands) {
+      byId.put(c.id(), c);
+    }
+    var out = new ArrayList<Bound<S, M>>();
     for (var b : keymap.bindings()) {
       if (b.context().equals(context)) {
-        find(b.command())
-            .flatMap(c -> c.message(state))
-            .ifPresent(m -> out.add(new Key<>(b.keys().toString(), m)));
+        var c = byId.get(b.command());
+        if (c != null) {
+          out.add(new Bound<>(b.keys().toString(), c));
+        }
       }
     }
     return List.copyOf(out);

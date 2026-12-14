@@ -5,7 +5,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import lotus.api.Color;
+import lotus.api.Delta;
 import lotus.api.Inlay;
 import lotus.api.Node;
 import lotus.api.Paints;
@@ -105,21 +107,111 @@ public final class DecorView {
       Decorations.Flags flags) {
     var kept = last;
     var memo = kept.get(file);
-    if (memo != null
-        && memo.entry() == e
-        && memo.flags().equals(flags)
-        && memo.root().equals(root)
-        && memo.ink().equals(ink)
-        && (memo.syntax() == syntax || memo.syntax().equals(syntax))) {
+    boolean sameLook =
+        memo != null
+            && memo.flags().equals(flags)
+            && memo.root().equals(root)
+            && memo.ink().equals(ink)
+            && (memo.syntax() == syntax || memo.syntax().equals(syntax));
+    if (sameLook && memo.entry() == e) {
       return memo.drawn();
     }
-    var inlays = inlays(e, ink, flags);
-    var paints = paints(e, syntax, root, flags);
-    var drawn = inlays.isEmpty() && paints == Paints.NONE ? Drawn.NONE : new Drawn(inlays, paints);
+    var carried = sameLook ? carried(memo.entry(), memo.drawn(), e) : null;
+    var drawn = carried != null ? carried : fresh(e, syntax, ink, root, flags);
     var next = new HashMap<Path, Memo>(kept.size() < KEPT ? kept : Map.of());
     next.put(file, new Memo(e, syntax, ink, root, flags, drawn));
     last = Map.copyOf(next);
     return drawn;
+  }
+
+  /** What {@code e} is drawn as, made anew from its hints and marks. */
+  static Drawn fresh(
+      Decorations.Entry e, SyntaxTheme syntax, Color ink, String root, Decorations.Flags flags) {
+    var inlays = inlays(e, ink, flags);
+    var paints = paints(e, syntax, root, flags);
+    return inlays.isEmpty() && paints == Paints.NONE ? Drawn.NONE : new Drawn(inlays, paints);
+  }
+
+  /**
+   * {@code was}, the drawing of {@code before}, carried to {@code e} when {@code e} holds exactly
+   * {@code before}'s hints and marks carried through the edit between their texts ({@link
+   * Decorations.Entry#moved}): the inlays before the edit kept as they are, those after it moved,
+   * the paints moved as arrays. Null when {@code e} is anything else, so it is drawn anew. Law
+   * ({@code DecorViewLawsTest}): what it gives equals {@link #fresh} of {@code e}.
+   */
+  static Drawn carried(Decorations.Entry before, Drawn was, Decorations.Entry e) {
+    if (e.hints() == before.hints() && e.marks() == before.marks()) {
+      return was;
+    }
+    if (e.fresh() || e.text() == before.text()) {
+      return null;
+    }
+    var delta = Delta.diff(before.text(), e.text());
+    if (delta.isIdentity()) {
+      return null;
+    }
+    var r = delta.replacements().getFirst();
+    int from = r.from();
+    int to = r.to();
+    int shift = r.text().length() - (to - from);
+    if (!hintsMoved(before.hints(), e.hints(), from, to, shift)
+        || !marksMoved(before.marks(), e.marks(), from, to, shift)) {
+      return null;
+    }
+    var inlays = movedInlays(was.inlays(), from, to, shift);
+    var paints = was.paints().moved(from, to, shift);
+    return inlays.isEmpty() && paints.isEmpty() ? Drawn.NONE : new Drawn(inlays, paints);
+  }
+
+  private static boolean hintsMoved(
+      List<Decorations.Placed> was, List<Decorations.Placed> now, int from, int to, int shift) {
+    int j = 0;
+    for (var h : was) {
+      int at = h.at() < from ? h.at() : h.at() > to ? h.at() + shift : -1;
+      if (at < 0) {
+        continue;
+      }
+      if (j >= now.size() || now.get(j).at() != at || now.get(j).hint() != h.hint()) {
+        return false;
+      }
+      j++;
+    }
+    return j == now.size();
+  }
+
+  private static boolean marksMoved(
+      List<Decorations.Mark> was, List<Decorations.Mark> now, int from, int to, int shift) {
+    int j = 0;
+    for (var k : was) {
+      int by = k.end() < from ? 0 : k.start() > to ? shift : Integer.MIN_VALUE;
+      if (by == Integer.MIN_VALUE) {
+        continue;
+      }
+      if (j >= now.size()) {
+        return false;
+      }
+      var m = now.get(j);
+      if (m.start() != k.start() + by || m.end() != k.end() + by || !m.scope().equals(k.scope())) {
+        return false;
+      }
+      j++;
+    }
+    return j == now.size();
+  }
+
+  private static List<Inlay> movedInlays(List<Inlay> was, int from, int to, int shift) {
+    if (was.isEmpty()) {
+      return was;
+    }
+    var out = new ArrayList<Inlay>(was.size());
+    for (var i : was) {
+      if (i.at() < from) {
+        out.add(i);
+      } else if (i.at() > to) {
+        out.add(new Inlay(i.at() + shift, i.text(), i.look(), i.left(), i.right()));
+      }
+    }
+    return out.isEmpty() ? List.of() : List.copyOf(out);
   }
 
   private static List<Inlay> inlays(Decorations.Entry e, Color ink, Decorations.Flags flags) {
@@ -137,12 +229,30 @@ public final class DecorView {
     return out.isEmpty() ? List.of() : List.copyOf(out);
   }
 
+  /**
+   * The style of each scope in one syntax theme under one root scope, kept while they stay: a
+   * theme's answer for a scope never changes, and scoring a scope reads every rule.
+   */
+  private record Styles(SyntaxTheme syntax, String root, Map<String, Style> byScope) {}
+
+  private static volatile Styles styles;
+
+  private static Map<String, Style> styles(SyntaxTheme syntax, String root) {
+    var s = styles;
+    if (s != null && s.syntax() == syntax && s.root().equals(root)) {
+      return s.byScope();
+    }
+    var next = new Styles(syntax, root, new ConcurrentHashMap<>());
+    styles = next;
+    return next.byScope();
+  }
+
   private static Paints paints(
       Decorations.Entry e, SyntaxTheme syntax, String root, Decorations.Flags flags) {
     if (!flags.tokens() || e.marks().isEmpty()) {
       return Paints.NONE;
     }
-    var styles = new HashMap<String, Style>();
+    var styles = styles(syntax, root);
     var out = new ArrayList<Paints.Paint>(e.marks().size());
     for (var k : e.marks()) {
       var style = styles.computeIfAbsent(k.scope(), sc -> syntax.style(root, sc));

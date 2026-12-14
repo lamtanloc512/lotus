@@ -4,7 +4,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
-import java.util.function.Consumer;
 import lotus.motion.Spring;
 
 /**
@@ -123,6 +122,114 @@ public final class Style {
     access = b.access;
   }
 
+  /** A copy of {@code s} with field number {@code f} (in declaration order) set to {@code v}. */
+  private Style(Style s, int f, Object v) {
+    padding = f == 0 ? (Insets) v : s.padding;
+    gap = f == 1 ? (Float) v : s.gap;
+    background = f == 2 ? (Color) v : s.background;
+    radius = f == 3 ? (Float) v : s.radius;
+    align = f == 4 ? (Align) v : s.align;
+    color = f == 5 ? (Color) v : s.color;
+    fontSize = f == 6 ? (Float) v : s.fontSize;
+    fontWeight = f == 7 ? (FontWeight) v : s.fontWeight;
+    italic = f == 8 ? (Boolean) v : s.italic;
+    width = f == 9 ? (Float) v : s.width;
+    height = f == 10 ? (Float) v : s.height;
+    grow = f == 11 ? (Float) v : s.grow;
+    border = f == 12 ? (Border) v : s.border;
+    shadow = f == 13 ? (Shadow) v : s.shadow;
+    lineHeight = f == 14 ? (Float) v : s.lineHeight;
+    letterSpacing = f == 15 ? (Float) v : s.letterSpacing;
+    maxLines = f == 16 ? (Integer) v : s.maxLines;
+    maxWidth = f == 17 ? (Float) v : s.maxWidth;
+    shrinkTo = f == 18 ? (Float) v : s.shrinkTo;
+    maxHeight = f == 19 ? (Float) v : s.maxHeight;
+    fontFamily = f == 20 ? (String) v : s.fontFamily;
+    scrollY = f == 21 ? (ScrollAnchor) v : s.scrollY;
+    scrollX = f == 22 ? (Boolean) v : s.scrollX;
+    hover = f == 23 ? (Style) v : s.hover;
+    active = f == 24 ? (Style) v : s.active;
+    transition = f == 25 ? (Spring) v : s.transition;
+    clip = f == 26 ? (Boolean) v : s.clip;
+    passThrough = f == 27 ? (Boolean) v : s.passThrough;
+    reveal = f == 28 ? (Boolean) v : s.reveal;
+    hoverGroup = f == 29 ? (String) v : s.hoverGroup;
+    noWrap = f == 30 ? (Boolean) v : s.noWrap;
+    wraps = f == 31 ? (Boolean) v : s.wraps;
+    giveUp = f == 32 ? (Integer) v : s.giveUp;
+    keepEnd = f == 33 ? (Boolean) v : s.keepEnd;
+    sheen = f == 34 ? (Float) v : s.sheen;
+    opacity = f == 35 ? (Float) v : s.opacity;
+    enter = f == 36 ? (Offstage) v : s.enter;
+    exit = f == 37 ? (Offstage) v : s.exit;
+    cycle = f == 38 ? (Cycle) v : s.cycle;
+    cursor = f == 39 ? (Cursor) v : s.cursor;
+    tooltip = f == 40 ? (String) v : s.tooltip;
+    selectable = f == 41 ? (Boolean) v : s.selectable;
+    windowed = f == 42 ? (Boolean) v : s.windowed;
+    lazy = f == 43 ? (Boolean) v : s.lazy;
+    pans = f == 44 ? (Boolean) v : s.pans;
+    access = f == 45 ? (Access) v : s.access;
+  }
+
+  /**
+   * {@code a} with every property {@code o} sets taken from {@code o}; the hover, active and access
+   * styles of both combined.
+   */
+  private Style(Style a, Style o) {
+    padding = o.padding != null ? o.padding : a.padding;
+    gap = o.gap != null ? o.gap : a.gap;
+    background = o.background != null ? o.background : a.background;
+    radius = o.radius != null ? o.radius : a.radius;
+    align = o.align != null ? o.align : a.align;
+    color = o.color != null ? o.color : a.color;
+    fontSize = o.fontSize != null ? o.fontSize : a.fontSize;
+    fontWeight = o.fontWeight != null ? o.fontWeight : a.fontWeight;
+    italic = o.italic != null ? o.italic : a.italic;
+    width = o.width != null ? o.width : a.width;
+    height = o.height != null ? o.height : a.height;
+    grow = o.grow != null ? o.grow : a.grow;
+    border = o.border != null ? o.border : a.border;
+    shadow = o.shadow != null ? o.shadow : a.shadow;
+    lineHeight = o.lineHeight != null ? o.lineHeight : a.lineHeight;
+    letterSpacing = o.letterSpacing != null ? o.letterSpacing : a.letterSpacing;
+    maxLines = o.maxLines != null ? o.maxLines : a.maxLines;
+    maxWidth = o.maxWidth != null ? o.maxWidth : a.maxWidth;
+    shrinkTo = o.shrinkTo != null ? o.shrinkTo : a.shrinkTo;
+    maxHeight = o.maxHeight != null ? o.maxHeight : a.maxHeight;
+    fontFamily = o.fontFamily != null ? o.fontFamily : a.fontFamily;
+    scrollY = o.scrollY != null ? o.scrollY : a.scrollY;
+    scrollX = o.scrollX != null ? o.scrollX : a.scrollX;
+    hover = o.hover == null ? a.hover : a.hover == null ? o.hover : a.hover.combine(o.hover);
+    active = o.active == null ? a.active : a.active == null ? o.active : a.active.combine(o.active);
+    transition = o.transition != null ? o.transition : a.transition;
+    clip = o.clip != null ? o.clip : a.clip;
+    passThrough = o.passThrough != null ? o.passThrough : a.passThrough;
+    reveal = o.reveal != null ? o.reveal : a.reveal;
+    hoverGroup = o.hoverGroup != null ? o.hoverGroup : a.hoverGroup;
+    noWrap = o.noWrap != null ? o.noWrap : a.noWrap;
+    wraps = o.wraps != null ? o.wraps : a.wraps;
+    giveUp = o.giveUp != null ? o.giveUp : a.giveUp;
+    keepEnd = o.keepEnd != null ? o.keepEnd : a.keepEnd;
+    sheen = o.sheen != null ? o.sheen : a.sheen;
+    opacity = o.opacity != null ? o.opacity : a.opacity;
+    enter = o.enter != null ? o.enter : a.enter;
+    exit = o.exit != null ? o.exit : a.exit;
+    cycle = o.cycle != null ? o.cycle : a.cycle;
+    cursor = o.cursor != null ? o.cursor : a.cursor;
+    tooltip = o.tooltip != null ? o.tooltip : a.tooltip;
+    selectable = o.selectable != null ? o.selectable : a.selectable;
+    windowed = o.windowed != null ? o.windowed : a.windowed;
+    lazy = o.lazy != null ? o.lazy : a.lazy;
+    pans = o.pans != null ? o.pans : a.pans;
+    access = o.access == null ? a.access : a.access == null ? o.access : a.access.combine(o.access);
+  }
+
+  /** A copy of this style with field number {@code f} set to {@code v}: one object, no builder. */
+  private Style set(int f, Object v) {
+    return new Style(this, f, v);
+  }
+
   /** A style with no property set; the identity of {@link #combine}. */
   public static Style empty() {
     return EMPTY;
@@ -137,63 +244,13 @@ public final class Style {
     if (this == EMPTY) {
       return other;
     }
-    return with(b -> {
-      if (other.padding != null) b.padding = other.padding;
-      if (other.gap != null) b.gap = other.gap;
-      if (other.background != null) b.background = other.background;
-      if (other.radius != null) b.radius = other.radius;
-      if (other.align != null) b.align = other.align;
-      if (other.color != null) b.color = other.color;
-      if (other.fontSize != null) b.fontSize = other.fontSize;
-      if (other.fontWeight != null) b.fontWeight = other.fontWeight;
-      if (other.italic != null) b.italic = other.italic;
-      if (other.width != null) b.width = other.width;
-      if (other.height != null) b.height = other.height;
-      if (other.grow != null) b.grow = other.grow;
-      if (other.border != null) b.border = other.border;
-      if (other.shadow != null) b.shadow = other.shadow;
-      if (other.lineHeight != null) b.lineHeight = other.lineHeight;
-      if (other.letterSpacing != null) b.letterSpacing = other.letterSpacing;
-      if (other.maxLines != null) b.maxLines = other.maxLines;
-      if (other.maxWidth != null) b.maxWidth = other.maxWidth;
-      if (other.shrinkTo != null) b.shrinkTo = other.shrinkTo;
-      if (other.maxHeight != null) b.maxHeight = other.maxHeight;
-      if (other.fontFamily != null) b.fontFamily = other.fontFamily;
-      if (other.scrollY != null) b.scrollY = other.scrollY;
-      if (other.scrollX != null) b.scrollX = other.scrollX;
-      if (other.hover != null)
-        b.hover = b.hover == null ? other.hover : b.hover.combine(other.hover);
-      if (other.active != null)
-        b.active = b.active == null ? other.active : b.active.combine(other.active);
-      if (other.transition != null) b.transition = other.transition;
-      if (other.clip != null) b.clip = other.clip;
-      if (other.passThrough != null) b.passThrough = other.passThrough;
-      if (other.reveal != null) b.reveal = other.reveal;
-      if (other.hoverGroup != null) b.hoverGroup = other.hoverGroup;
-      if (other.noWrap != null) b.noWrap = other.noWrap;
-      if (other.wraps != null) b.wraps = other.wraps;
-      if (other.giveUp != null) b.giveUp = other.giveUp;
-      if (other.keepEnd != null) b.keepEnd = other.keepEnd;
-      if (other.sheen != null) b.sheen = other.sheen;
-      if (other.opacity != null) b.opacity = other.opacity;
-      if (other.enter != null) b.enter = other.enter;
-      if (other.exit != null) b.exit = other.exit;
-      if (other.cycle != null) b.cycle = other.cycle;
-      if (other.cursor != null) b.cursor = other.cursor;
-      if (other.tooltip != null) b.tooltip = other.tooltip;
-      if (other.selectable != null) b.selectable = other.selectable;
-      if (other.windowed != null) b.windowed = other.windowed;
-      if (other.lazy != null) b.lazy = other.lazy;
-      if (other.pans != null) b.pans = other.pans;
-      if (other.access != null)
-        b.access = b.access == null ? other.access : b.access.combine(other.access);
-    });
+    return new Style(this, other);
   }
 
   /** Space inside the box, around its children. */
   public Style padding(Insets value) {
     Objects.requireNonNull(value, "padding");
-    return with(b -> b.padding = value);
+    return set(0, value);
   }
 
   /**
@@ -203,13 +260,13 @@ public final class Style {
    */
   public Style gap(float value) {
     var v = nonNegative("gap", value);
-    return with(b -> b.gap = v);
+    return set(1, v);
   }
 
   /** Fill colour behind the content. */
   public Style background(Color value) {
     Objects.requireNonNull(value, "background");
-    return with(b -> b.background = value);
+    return set(2, value);
   }
 
   /**
@@ -219,19 +276,19 @@ public final class Style {
    */
   public Style radius(float value) {
     var v = nonNegative("radius", value);
-    return with(b -> b.radius = v);
+    return set(3, v);
   }
 
   /** Cross-axis alignment of children. */
   public Style align(Align value) {
     Objects.requireNonNull(value, "align");
-    return with(b -> b.align = value);
+    return set(4, value);
   }
 
   /** Text colour. */
   public Style color(Color value) {
     Objects.requireNonNull(value, "color");
-    return with(b -> b.color = value);
+    return set(5, value);
   }
 
   /**
@@ -243,18 +300,18 @@ public final class Style {
     if (!Float.isFinite(value) || value <= 0) {
       throw new IllegalArgumentException("fontSize must be finite and > 0, got " + value);
     }
-    return with(b -> b.fontSize = value);
+    return set(6, value);
   }
 
   /** Font weight. */
   public Style fontWeight(FontWeight value) {
     Objects.requireNonNull(value, "fontWeight");
-    return with(b -> b.fontWeight = value);
+    return set(7, value);
   }
 
   /** Italic ({@code true}) or upright; drawn in the editor's syntax colours. */
   public Style italic(boolean value) {
-    return with(b -> b.italic = value);
+    return set(8, value);
   }
 
   /**
@@ -265,7 +322,7 @@ public final class Style {
    */
   public Style width(float value) {
     var v = nonNegative("width", value);
-    return with(b -> b.width = v);
+    return set(9, v);
   }
 
   /**
@@ -276,7 +333,7 @@ public final class Style {
    */
   public Style height(float value) {
     var v = nonNegative("height", value);
-    return with(b -> b.height = v);
+    return set(10, v);
   }
 
   /**
@@ -287,19 +344,19 @@ public final class Style {
    */
   public Style grow(float value) {
     var v = nonNegative("grow", value);
-    return with(b -> b.grow = v);
+    return set(11, v);
   }
 
   /** A line around the box, drawn inside its bounds. */
   public Style border(Border value) {
     Objects.requireNonNull(value, "border");
-    return with(b -> b.border = value);
+    return set(12, value);
   }
 
   /** A soft shadow behind the box. */
   public Style shadow(Shadow value) {
     Objects.requireNonNull(value, "shadow");
-    return with(b -> b.shadow = value);
+    return set(13, value);
   }
 
   /**
@@ -311,7 +368,7 @@ public final class Style {
     if (!Float.isFinite(multiple) || multiple <= 0) {
       throw new IllegalArgumentException("lineHeight must be finite and > 0, got " + multiple);
     }
-    return with(b -> b.lineHeight = multiple);
+    return set(14, multiple);
   }
 
   /**
@@ -324,7 +381,7 @@ public final class Style {
       throw new IllegalArgumentException("letterSpacing must be finite, got " + value);
     }
     var v = value == 0f ? 0f : value;
-    return with(b -> b.letterSpacing = v);
+    return set(15, v);
   }
 
   /**
@@ -336,7 +393,7 @@ public final class Style {
     if (value < 1) {
       throw new IllegalArgumentException("maxLines must be >= 1, got " + value);
     }
-    return with(b -> b.maxLines = value);
+    return set(16, value);
   }
 
   /**
@@ -346,7 +403,7 @@ public final class Style {
    */
   public Style maxWidth(float value) {
     var v = nonNegative("maxWidth", value);
-    return with(b -> b.maxWidth = v);
+    return set(17, v);
   }
 
   /**
@@ -362,7 +419,7 @@ public final class Style {
    */
   public Style shrinkTo(float value) {
     var v = nonNegative("shrinkTo", value);
-    return with(b -> b.shrinkTo = v);
+    return set(18, v);
   }
 
   /**
@@ -373,7 +430,7 @@ public final class Style {
    */
   public Style maxHeight(float value) {
     var v = nonNegative("maxHeight", value);
-    return with(b -> b.maxHeight = v);
+    return set(19, v);
   }
 
   /**
@@ -387,7 +444,7 @@ public final class Style {
     if (family.isBlank()) {
       throw new IllegalArgumentException("fontFamily must not be blank");
     }
-    return with(b -> b.fontFamily = family);
+    return set(20, family);
   }
 
   /**
@@ -398,7 +455,7 @@ public final class Style {
    */
   public Style scrollY(ScrollAnchor anchor) {
     Objects.requireNonNull(anchor, "anchor");
-    return with(b -> b.scrollY = anchor);
+    return set(21, anchor);
   }
 
   /**
@@ -407,7 +464,7 @@ public final class Style {
    * stay one width; the offset belongs to the runtime, as {@link #scrollY}'s does.
    */
   public Style scrollX() {
-    return with(b -> b.scrollX = true);
+    return set(22, true);
   }
 
   /**
@@ -417,7 +474,7 @@ public final class Style {
    */
   public Style hover(Style extra) {
     Objects.requireNonNull(extra, "extra");
-    return with(b -> b.hover = b.hover == null ? extra : b.hover.combine(extra));
+    return set(23, hover == null ? extra : hover.combine(extra));
   }
 
   /**
@@ -427,7 +484,7 @@ public final class Style {
    */
   public Style hoverGroup(String group) {
     Objects.requireNonNull(group, "group");
-    return with(b -> b.hoverGroup = group);
+    return set(29, group);
   }
 
   /**
@@ -436,7 +493,7 @@ public final class Style {
    */
   public Style active(Style extra) {
     Objects.requireNonNull(extra, "extra");
-    return with(b -> b.active = b.active == null ? extra : b.active.combine(extra));
+    return set(24, active == null ? extra : active.combine(extra));
   }
 
   /** The style combined over this one while the box is pressed, if set. */
@@ -452,7 +509,7 @@ public final class Style {
    */
   public Style transition(Spring spring) {
     Objects.requireNonNull(spring, "spring");
-    return with(b -> b.transition = spring);
+    return set(25, spring);
   }
 
   /**
@@ -461,7 +518,7 @@ public final class Style {
    * either way.
    */
   public Style clip(boolean value) {
-    return with(b -> b.clip = value);
+    return set(26, value);
   }
 
   /**
@@ -471,7 +528,7 @@ public final class Style {
    * notification's card).
    */
   public Style reveal(boolean value) {
-    return with(b -> b.reveal = value);
+    return set(28, value);
   }
 
   /**
@@ -484,7 +541,7 @@ public final class Style {
   }
 
   public Style passThrough(boolean value) {
-    return with(b -> b.passThrough = value);
+    return set(27, value);
   }
 
   /**
@@ -492,7 +549,7 @@ public final class Style {
    * its whole width (a button's label). Applies to the text it is set on.
    */
   public Style noWrap(boolean value) {
-    return with(b -> b.noWrap = value);
+    return set(30, value);
   }
 
   /** Whether the text stays on one line, if set. */
@@ -508,7 +565,7 @@ public final class Style {
    * on its line.
    */
   public Style wraps(boolean value) {
-    return with(b -> b.wraps = value);
+    return set(31, value);
   }
 
   /** Whether a row's children flow onto further lines, if set. */
@@ -530,7 +587,7 @@ public final class Style {
     if (rank < 0) {
       throw new IllegalArgumentException("giveUp must be >= 0, got " + rank);
     }
-    return with(b -> b.giveUp = rank);
+    return set(32, rank);
   }
 
   /** The give-up rank, if set. */
@@ -543,7 +600,7 @@ public final class Style {
    * replaced by an ellipsis (a file path keeps its file name). Applies to the text it is set on.
    */
   public Style keepEnd(boolean value) {
-    return with(b -> b.keepEnd = value);
+    return set(33, value);
   }
 
   /** Whether a text that does not fit keeps its end, if set. */
@@ -563,7 +620,7 @@ public final class Style {
     if (!(value >= 0 && value <= 1)) {
       throw new IllegalArgumentException("sheen must be between 0 and 1, got " + value);
     }
-    return with(b -> b.sheen = value);
+    return set(34, value);
   }
 
   /** The light from above over the background, if set. */
@@ -583,7 +640,7 @@ public final class Style {
     if (!(value >= 0 && value <= 1)) {
       throw new IllegalArgumentException("opacity must be between 0 and 1, got " + value);
     }
-    return with(b -> b.opacity = value);
+    return set(35, value);
   }
 
   /** The opacity, if set. */
@@ -600,7 +657,7 @@ public final class Style {
    */
   public Style enter(Offstage from) {
     Objects.requireNonNull(from, "from");
-    return with(b -> b.enter = from);
+    return set(36, from);
   }
 
   /** How the box enters, if it does. */
@@ -617,7 +674,7 @@ public final class Style {
    */
   public Style exit(Offstage to) {
     Objects.requireNonNull(to, "to");
-    return with(b -> b.exit = to);
+    return set(37, to);
   }
 
   /** How the box leaves, if it does. */
@@ -631,7 +688,7 @@ public final class Style {
    */
   public Style cycle(Cycle value) {
     Objects.requireNonNull(value, "cycle");
-    return with(b -> b.cycle = value);
+    return set(38, value);
   }
 
   /** The motion that goes on by itself, if any. */
@@ -646,7 +703,7 @@ public final class Style {
    */
   public Style cursor(Cursor value) {
     Objects.requireNonNull(value, "cursor");
-    return with(b -> b.cursor = value);
+    return set(39, value);
   }
 
   /**
@@ -656,7 +713,7 @@ public final class Style {
    */
   public Style tooltip(String text) {
     Objects.requireNonNull(text, "tooltip");
-    return text.isBlank() ? this : with(b -> b.tooltip = text.strip());
+    return text.isBlank() ? this : set(40, text.strip());
   }
 
   /** The tooltip's text, if set. */
@@ -670,9 +727,7 @@ public final class Style {
    */
   public Style access(Access value) {
     Objects.requireNonNull(value, "access");
-    return value.isEmpty()
-        ? this
-        : with(b -> b.access = b.access == null ? value : b.access.combine(value));
+    return value.isEmpty() ? this : set(45, access == null ? value : access.combine(value));
   }
 
   /** This style with {@code role} for screen readers; see {@link #access(Access)}. */
@@ -705,7 +760,7 @@ public final class Style {
    * text is not selectable. Text inputs and editors select their own text whatever this says.
    */
   public Style selectable(boolean value) {
-    return with(b -> b.selectable = value);
+    return set(41, value);
   }
 
   /** Whether text is selectable, if set. */
@@ -723,7 +778,7 @@ public final class Style {
    * wrapping or sideways-scrolling column, and by a column with no scrolling box around it.
    */
   public Style windowed(boolean value) {
-    return with(b -> b.windowed = value);
+    return set(42, value);
   }
 
   /** Whether a column places only the children near its view, if set. */
@@ -743,7 +798,7 @@ public final class Style {
    * with an unkeyed child; with no scrolling box around it, every row is drawn (ADR 0126).
    */
   public Style lazy(boolean value) {
-    return with(b -> b.lazy = value);
+    return set(43, value);
   }
 
   /** Whether a column draws only the rows near its view, if set. */
@@ -758,7 +813,7 @@ public final class Style {
    * a double press. Not inherited.
    */
   public Style pans(boolean value) {
-    return with(b -> b.pans = value);
+    return set(44, value);
   }
 
   /** Whether this scrolling box pans with the pointer, if set. */
@@ -1066,13 +1121,6 @@ public final class Style {
     return b.append(']').toString();
   }
 
-  /** A copy of this style with {@code change} applied; the builder never escapes the call. */
-  private Style with(Consumer<Builder> change) {
-    var b = new Builder(this);
-    change.accept(b);
-    return new Style(b);
-  }
-
   private static OptionalDouble optional(Float value) {
     return value == null ? OptionalDouble.empty() : OptionalDouble.of(value);
   }
@@ -1090,7 +1138,7 @@ public final class Style {
     return value == 0f ? 0f : value; // folds -0.0 into 0.0 so equals() is not surprised
   }
 
-  /** Mutable scratch space for building one style; local to {@link #with} and {@link #EMPTY}. */
+  /** Mutable scratch space for building {@link #EMPTY}. */
   private static final class Builder {
     Insets padding;
     Float gap;
@@ -1140,55 +1188,6 @@ public final class Style {
     Access access;
 
     Builder() {}
-
-    Builder(Style s) {
-      padding = s.padding;
-      gap = s.gap;
-      background = s.background;
-      radius = s.radius;
-      align = s.align;
-      color = s.color;
-      fontSize = s.fontSize;
-      fontWeight = s.fontWeight;
-      italic = s.italic;
-      width = s.width;
-      height = s.height;
-      grow = s.grow;
-      border = s.border;
-      shadow = s.shadow;
-      lineHeight = s.lineHeight;
-      letterSpacing = s.letterSpacing;
-      maxLines = s.maxLines;
-      maxWidth = s.maxWidth;
-      maxHeight = s.maxHeight;
-      fontFamily = s.fontFamily;
-      scrollY = s.scrollY;
-      scrollX = s.scrollX;
-      hover = s.hover;
-      active = s.active;
-      transition = s.transition;
-      clip = s.clip;
-      passThrough = s.passThrough;
-      reveal = s.reveal;
-      hoverGroup = s.hoverGroup;
-      noWrap = s.noWrap;
-      wraps = s.wraps;
-      giveUp = s.giveUp;
-      shrinkTo = s.shrinkTo;
-      keepEnd = s.keepEnd;
-      sheen = s.sheen;
-      opacity = s.opacity;
-      enter = s.enter;
-      exit = s.exit;
-      cycle = s.cycle;
-      cursor = s.cursor;
-      tooltip = s.tooltip;
-      selectable = s.selectable;
-      windowed = s.windowed;
-      lazy = s.lazy;
-      pans = s.pans;
-      access = s.access;
-    }
 
     Style build() {
       return new Style(this);

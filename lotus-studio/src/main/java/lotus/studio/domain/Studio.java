@@ -213,8 +213,25 @@ public record Studio(
           case ThemeChoice.Imported i -> imported.orElse(modern);
         };
     var o = inUse().options();
-    return base.with(uiFonts(o.text("ui_font_family")), o.integer("ui_font_size") / 14f);
+    var fonts = uiFonts(o.text("ui_font_family"));
+    float scale = o.integer("ui_font_size") / 14f;
+    var w = worn;
+    if (w != null && w.base() == base && w.scale() == scale && w.fonts().equals(fonts)) {
+      return w.look();
+    }
+    var look = base.with(fonts, scale);
+    worn = new Worn(base, fonts, scale, look);
+    return look;
   }
+
+  /**
+   * The last look worn and what it was made from, so the same base, fonts and scale give the same
+   * {@link Look} and {@link lotus.kit.Theme} instances every frame: views keep what they drew by
+   * the theme's identity.
+   */
+  private record Worn(Look base, Fonts fonts, float scale, Look look) {}
+
+  private static volatile Worn worn;
 
   /**
    * The workbench's fonts for {@code ui_font_family} {@code family}: the system's for an empty one
