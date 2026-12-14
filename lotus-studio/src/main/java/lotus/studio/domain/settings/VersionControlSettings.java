@@ -26,9 +26,23 @@ final class VersionControlSettings {
   static final String AUTO_FETCH = "git.auto_fetch.enabled";
   static final String FETCH_EVERY = "git.auto_fetch.interval_secs";
 
+  /** How diffs show: {@code unified}, one column, or {@code split}, old and new side by side. */
+  static final String DIFF_VIEW = "git.diff_view";
+
   static List<Setting> all() {
     var v = Setting.Section.GIT;
     return List.of(
+        choice(
+            DIFF_VIEW,
+            v,
+            "Diffs",
+            "Diff view",
+            "How the diff dialog and the review show a file's changes.",
+            "unified",
+            "unified",
+            "Unified (one column)",
+            "split",
+            "Split (old and new side by side)"),
         toggle(
             BLAME_SUMMARY,
             v,

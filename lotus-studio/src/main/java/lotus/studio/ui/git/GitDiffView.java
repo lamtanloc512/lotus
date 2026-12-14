@@ -39,7 +39,12 @@ public final class GitDiffView {
 
   /** The diff last drawn, in which theme, and what it drew. */
   private record Drawn(
-      DiffView diff, Theme theme, SyntaxTheme syntax, Style code, Node<Message> node) {}
+      DiffView diff,
+      Theme theme,
+      SyntaxTheme syntax,
+      Style code,
+      boolean split,
+      Node<Message> node) {}
 
   private static volatile Drawn last;
 
@@ -53,22 +58,25 @@ public final class GitDiffView {
         .map(d -> {
           var code = EditorLook.font(s.inUse(), k.theme());
           var syntax = s.syntax();
+          boolean split = DiffView.split(s.inUse().options());
           var drawn = last;
           if (drawn != null
               && drawn.diff() == d
               && drawn.theme() == k.theme()
               && drawn.syntax() == syntax
+              && drawn.split() == split
               && drawn.code().equals(code)) {
             return drawn.node();
           }
-          var node = dialog(d, syntax, code, k);
-          last = new Drawn(d, k.theme(), syntax, code, node);
+          var node = dialog(d, syntax, code, split, k);
+          last = new Drawn(d, k.theme(), syntax, code, split, node);
           return node;
         })
         .or(() -> ConflictDialog.layer(s, k));
   }
 
-  private static Node<Message> dialog(DiffView d, SyntaxTheme syntax, Style code, Kit<Message> k) {
+  private static Node<Message> dialog(
+      DiffView d, SyntaxTheme syntax, Style code, boolean split, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var counts = d.tally();
@@ -118,6 +126,7 @@ public final class GitDiffView {
                 k.badge(side, Kit.Variant.SECONDARY),
                 k.text("+" + counts[0], Type.SM).color(t.success()),
                 k.text("−" + counts[1], Type.SM).color(t.destructive()),
+                layout(split, k),
                 whole,
                 k.button(
                     "Review…",
@@ -135,7 +144,7 @@ public final class GitDiffView {
             .height(t.space(12))
             .padding(Insets.symmetric(0, t.space(4)));
     var panel =
-        ui.column(header, k.separator(), body(d, syntax, code, k).grow(1))
+        ui.column(header, k.separator(), body(d, syntax, code, split, k).grow(1))
             .grow(1)
             .radius(t.radiusLg())
             .border(1, t.border())
@@ -152,7 +161,7 @@ public final class GitDiffView {
    * font, the syntax colours, the old and new line numbers).
    */
   private static Node.Box<Message> body(
-      DiffView d, SyntaxTheme syntax, Style code, Kit<Message> k) {
+      DiffView d, SyntaxTheme syntax, Style code, boolean split, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     if (d.patch().binary()) {
@@ -164,6 +173,9 @@ public final class GitDiffView {
     }
     var rows = new ArrayList<Node.Keyed<Message>>();
     int n = 0;
+    if (split) {
+      rows.add(sideTitles(k).key("sides"));
+    }
     for (int i = 0; i < d.patch().hunks().size(); i++) {
       var h = d.patch().hunks().get(i);
       var title =
@@ -216,10 +228,38 @@ public final class GitDiffView {
               case REMOVED -> new Diff.Line(Diff.Kind.REMOVED, before++, 0, l.text());
             });
       }
-      for (var row : ConflictDialog.lines(d.path(), lines, syntax, code, k)) {
-        rows.add(row.key("l" + n++));
+      if (split) {
+        rows.add(ConflictDialog.sides(d.path(), lines, syntax, code, null, k).key("s" + n++));
+      } else {
+        for (var row : ConflictDialog.lines(d.path(), lines, syntax, code, k)) {
+          rows.add(row.key("l" + n++));
+        }
       }
     }
     return ui.column(ui.column(rows).windowed()).scrollY();
+  }
+
+  /** Unified and Split, the one shown chosen; a press keeps the choice in the settings. */
+  public static Node.Box<Message> layout(boolean split, Kit<Message> k) {
+    return k.segmented(
+        k.segment("Unified", !split, (Message) DiffView.layout(false), Kit.Size.XS),
+        k.segment("Split", split, (Message) DiffView.layout(true), Kit.Size.XS));
+  }
+
+  /** Before and After over a split diff's sides, the gutter's room between them. */
+  public static Node.Box<Message> sideTitles(Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    return ui.row(
+            ui.row(k.text("Before", Type.XS).color(t.mutedForeground()))
+                .padding(Insets.symmetric(t.space(1), t.space(3)))
+                .width(0)
+                .grow(1),
+            ui.row().width(ConflictDialog.GUTTER),
+            ui.row(k.text("After", Type.XS).color(t.mutedForeground()))
+                .padding(Insets.symmetric(t.space(1), t.space(3)))
+                .width(0)
+                .grow(1))
+        .background(t.muted().withAlpha(0.5));
   }
 }

@@ -1838,6 +1838,10 @@ class StudioShotsTest {
           .advance(Duration.ofSeconds(1))
           .settle();
       write(out, "studio-git-diff", app, text);
+      app.send(lotus.studio.domain.git.DiffView.layout(true)).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-git-diff-split", app, text);
+      app.send(lotus.studio.domain.git.DiffView.layout(false)).settle();
       app.send(new ChangesMessage.CloseDiff()).settle().advance(Duration.ofSeconds(1)).settle();
       app.send(new ChangesMessage.CompareWithHead())
           .settle()
@@ -1979,6 +1983,10 @@ class StudioShotsTest {
       app.send(new ReviewMessage.Toggle("OPS.md")).settle();
       app.advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-review-chosen", app, text);
+      app.send(lotus.studio.domain.git.DiffView.layout(true)).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-review-split", app, text);
+      app.send(lotus.studio.domain.git.DiffView.layout(false)).settle();
       app.send(
               new ReviewMessage.Reviewed(
                   Result.ok(

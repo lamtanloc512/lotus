@@ -23,6 +23,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.ChangeCounts;
 import lotus.studio.domain.git.ConflictView;
+import lotus.studio.domain.git.Ribbons;
 import lotus.studio.domain.merges.MergesMessage;
 import lotus.studio.domain.syntax.Languages;
 import lotus.studio.ui.editor.EditorLook;
@@ -230,9 +231,23 @@ public final class ConflictDialog {
   /** Diff rows in syntax colours, the lexer's state kept apart on the old and new sides. */
   private static List<Node.Box<Message>> rows(
       List<Diff.Line> lines, Highlighter lexer, SyntaxTheme syntax, Style code, Kit<Message> k) {
+    var contents = contents(lines, lexer, syntax, code, k);
+    var rows = new ArrayList<Node.Box<Message>>(lines.size());
+    for (int i = 0; i < lines.size(); i++) {
+      rows.add(diffLine(lines.get(i), contents.get(i), code, k));
+    }
+    return List.copyOf(rows);
+  }
+
+  /**
+   * Each of {@code lines}' text in syntax colours, the lexer's state kept apart on the old and new
+   * sides; one node per line, in order.
+   */
+  private static List<Node<Message>> contents(
+      List<Diff.Line> lines, Highlighter lexer, SyntaxTheme syntax, Style code, Kit<Message> k) {
     int before = Highlighter.START;
     int after = Highlighter.START;
-    var rows = new ArrayList<Node.Box<Message>>();
+    var out = new ArrayList<Node<Message>>(lines.size());
     var ink = syntax.foreground().orElse(k.theme().foreground());
     for (var line : lines) {
       var source = line.text().replace("\t", "    ");
@@ -245,9 +260,122 @@ public final class ConflictDialog {
       if (line.kind() != Diff.Kind.REMOVED) {
         after = tokens.end();
       }
-      rows.add(diffLine(line, code(source, tokens.tokens(), ink, code, k), code, k));
+      out.add(code(source, tokens.tokens(), ink, code, k));
     }
-    return List.copyOf(rows);
+    return out;
+  }
+
+  /** The width of the gutter between a split diff's sides, where the bands run. */
+  public static final float GUTTER = 56;
+
+  /** How tall a split diff's row is in {@code code}: its font size by its line height. */
+  public static float rowHeight(Style code) {
+    return (float) Math.ceil(code.fontSize().orElse(13) * code.lineHeight().orElse(1.45));
+  }
+
+  /**
+   * One hunk's {@code lines} side by side in syntax colours: the old file's lines in a column of
+   * their own on the left, the new file's on the right, each run of changes joined across the
+   * gutter by a curved band ({@link Ribbons}), a thin line where a side has none of a run's lines.
+   * {@code press} says what a press on line {@code j} of {@code lines} sends, or null for nothing.
+   */
+  public static Node.Box<Message> sides(
+      String fileName,
+      List<Diff.Line> lines,
+      SyntaxTheme syntax,
+      Style code,
+      java.util.function.IntFunction<Message> press,
+      Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    float row = rowHeight(code);
+    var contents =
+        contents(lines, Languages.highlighter(Languages.of(fileName), syntax), syntax, code, k);
+    var left = new ArrayList<Node.Keyed<Message>>();
+    var right = new ArrayList<Node.Keyed<Message>>();
+    for (int j = 0; j < lines.size(); j++) {
+      var l = lines.get(j);
+      var message = press == null ? null : press.apply(j);
+      if (l.kind() != Diff.Kind.ADDED) {
+        left.add(half(l, true, contents.get(j), row, message, code, k).key("o" + j));
+      }
+      if (l.kind() != Diff.Kind.REMOVED) {
+        right.add(half(l, false, contents.get(j), row, message, code, k).key("n" + j));
+      }
+    }
+    var blocks = Ribbons.blocks(lines);
+    var inks = new Ribbons.Inks(t.destructive(), t.success(), t.mutedForeground());
+    Node<Message> gutter =
+        ui.drawing(Ribbons.drawing(blocks, GUTTER, row, Ribbons.rows(lines), inks));
+    return ui.row(
+            gapped(left, Ribbons.gaps(blocks, true, inks), row, k).width(0).grow(1).clip(),
+            ui.column(gutter).width(GUTTER),
+            gapped(right, Ribbons.gaps(blocks, false, inks), row, k).width(0).grow(1).clip())
+        .align(Align.START);
+  }
+
+  /**
+   * A side's rows with a line across them at each gap, where the other side's lines go in; the
+   * lines take no room and no pointer.
+   */
+  private static Node.Box<Message> gapped(
+      List<Node.Keyed<Message>> rows, List<Ribbons.Gap> gaps, float row, Kit<Message> k) {
+    var ui = k.ui();
+    var column = ui.column(rows);
+    if (gaps.isEmpty()) {
+      return column;
+    }
+    var marks = new ArrayList<Node.Keyed<Message>>();
+    float at = 0;
+    for (var gap : gaps) {
+      float y = Math.max(at, gap.row() * row - 0.5f);
+      marks.add(ui.row().height(y - at).key("space-" + marks.size()));
+      marks.add(ui.row().height(1).background(gap.ink()).key("gap-" + gap.row()));
+      at = y + 1;
+    }
+    return ui.stack(column, ui.column(marks).passThrough(true));
+  }
+
+  /** A line on one side of a split diff: its number there, its sign, its text, its tint. */
+  private static Node.Box<Message> half(
+      Diff.Line l,
+      boolean old,
+      Node<Message> content,
+      float row,
+      Message press,
+      Style code,
+      Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var tint =
+        switch (l.kind()) {
+          case ADDED -> t.success().withAlpha(0.13);
+          case REMOVED -> t.destructive().withAlpha(0.13);
+          case SAME -> Color.TRANSPARENT;
+        };
+    var ink =
+        switch (l.kind()) {
+          case ADDED -> t.success();
+          case REMOVED -> t.destructive();
+          case SAME -> t.mutedForeground();
+        };
+    var sign =
+        switch (l.kind()) {
+          case ADDED -> "+";
+          case REMOVED -> "−";
+          case SAME -> " ";
+        };
+    var half =
+        ui.row(
+                number(old ? l.oldLine() : l.newLine(), code, k),
+                k.text(sign, Type.XS).style(code).color(ink).width(14),
+                ui.row(content).grow(1).clip())
+            .gap(t.space(1))
+            .align(Align.CENTER)
+            .padding(Insets.symmetric(0, t.space(2)))
+            .height(row)
+            .background(tint);
+    return press == null ? half : half.onPress(press);
   }
 
   private static Node<Message> code(

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import lotus.agent.Diff;
 import lotus.api.Align;
 import lotus.api.Color;
 import lotus.api.FontWeight;
@@ -13,16 +14,20 @@ import lotus.api.Style;
 import lotus.git.Patch;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.git.DiffView;
 import lotus.studio.domain.review.Review;
 import lotus.studio.domain.review.ReviewMessage;
 import lotus.studio.ui.KeyLabels;
 import lotus.studio.ui.agent.AgentView;
 import lotus.studio.ui.editor.EditorLook;
 import lotus.studio.ui.files.FileSymbols;
+import lotus.studio.ui.git.ConflictDialog;
+import lotus.studio.ui.git.GitDiffView;
 import lotus.studio.ui.settings.Actions;
 
 /**
@@ -50,6 +55,8 @@ public final class ReviewView {
       List<Review.Comment> comments,
       Theme theme,
       Style code,
+      boolean split,
+      SyntaxTheme syntax,
       Node<Message> node) {}
 
   private static volatile Drawn last;
@@ -57,10 +64,13 @@ public final class ReviewView {
   /** The review for {@code s}, while it is open. */
   public static Optional<Node<Message>> layer(Studio s, Kit<Message> k) {
     var code = EditorLook.font(s.inUse(), k.theme());
-    return s.review().map(r -> dialog(r, code, k));
+    boolean split = DiffView.split(s.inUse().options());
+    var syntax = s.syntax();
+    return s.review().map(r -> dialog(r, code, split, syntax, k));
   }
 
-  private static Node<Message> dialog(Review r, Style code, Kit<Message> k) {
+  private static Node<Message> dialog(
+      Review r, Style code, boolean split, SyntaxTheme syntax, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var counts = r.patch().map(ReviewView::tally).orElse(new int[] {0, 0});
@@ -85,6 +95,7 @@ public final class ReviewView {
                     .grow(1)
                     .giveUp(1),
                 asker(r, k),
+                r.files().isEmpty() ? ui.row() : GitDiffView.layout(split, k),
                 r.files().isEmpty()
                     ? ui.row()
                     : ui.row(
@@ -98,7 +109,12 @@ public final class ReviewView {
             .height(t.space(12))
             .padding(Insets.symmetric(0, t.space(4)));
     var panel =
-        ui.column(header, k.separator(), body(r, code, k).grow(1), k.separator(), footer(r, k))
+        ui.column(
+                header,
+                k.separator(),
+                body(r, code, split, syntax, k).grow(1),
+                k.separator(),
+                footer(r, k))
             .radius(t.radiusLg())
             .border(1, t.border())
             .background(t.background())
@@ -113,7 +129,8 @@ public final class ReviewView {
   }
 
   /** The files on the left and the shown file's diff on the right. */
-  private static Node.Box<Message> body(Review r, Style code, Kit<Message> k) {
+  private static Node.Box<Message> body(
+      Review r, Style code, boolean split, SyntaxTheme syntax, Kit<Message> k) {
     if (r.files().isEmpty()) {
       return k.ui()
           .column(k.muted("Ask the agent for a change and its files show here, to commit."))
@@ -122,10 +139,12 @@ public final class ReviewView {
     }
     var right =
         r.assist().review().isEmpty()
-            ? hunks(r, code, k).grow(1)
+            ? hunks(r, code, split, syntax, k).grow(1)
             : k.ui()
                 .column(
-                    written(r.assist().review().get(), k), k.separator(), hunks(r, code, k).grow(1))
+                    written(r.assist().review().get(), k),
+                    k.separator(),
+                    hunks(r, code, split, syntax, k).grow(1))
                 .grow(1);
     return k.ui().row(files(r, k), k.separatorVertical(), right).grow(1);
   }
@@ -220,17 +239,20 @@ public final class ReviewView {
   }
 
   /** The shown file's diff: each hunk's title, then its lines, either pressed to pick one. */
-  private static Node.Box<Message> hunks(Review r, Style code, Kit<Message> k) {
+  private static Node.Box<Message> hunks(
+      Review r, Style code, boolean split, SyntaxTheme syntax, Kit<Message> k) {
     var drawn = last;
     if (drawn != null
         && drawn.patch() == r.patch().orElse(null)
         && drawn.theme() == k.theme()
         && drawn.code().equals(code)
+        && drawn.split() == split
+        && drawn.syntax() == syntax
         && drawn.spot().equals(r.spot())
         && drawn.comments().equals(r.comments(r.shown().orElse("")))) {
       return bordered(drawn.node(), k);
     }
-    var node = rows(r, code, k);
+    var node = rows(r, code, split, syntax, k);
     last =
         new Drawn(
             r.patch().orElse(null),
@@ -238,6 +260,8 @@ public final class ReviewView {
             r.comments(r.shown().orElse("")),
             k.theme(),
             code,
+            split,
+            syntax,
             node);
     return bordered(node, k);
   }
@@ -247,7 +271,8 @@ public final class ReviewView {
   }
 
   /** What the shown file's diff reads, or what keeps it from being read. */
-  private static Node<Message> rows(Review r, Style code, Kit<Message> k) {
+  private static Node<Message> rows(
+      Review r, Style code, boolean split, SyntaxTheme syntax, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     if (r.patch().isEmpty()) {
@@ -269,6 +294,9 @@ public final class ReviewView {
     var file = r.shown().orElse("");
     var rows = new ArrayList<Node.Keyed<Message>>();
     int n = 0;
+    if (split) {
+      rows.add(GitDiffView.sideTitles(k).key("sides"));
+    }
     for (int i = 0; i < patch.hunks().size(); i++) {
       var hunk = patch.hunks().get(i);
       var heading = Review.Spot.hunk(i);
@@ -294,6 +322,10 @@ public final class ReviewView {
         if (noted.isPresent()) {
           rows.add(said(noted.get(), k).key("hc" + n++));
         }
+      }
+      if (split) {
+        n = splitRows(r, file, i, hunk, code, rows, n, syntax, k);
+        continue;
       }
       int before = hunk.oldStart();
       int after = hunk.newStart();
@@ -351,6 +383,49 @@ public final class ReviewView {
       }
     }
     return ui.column(ui.column(rows).windowed()).scrollY();
+  }
+
+  /**
+   * Hunk {@code i}'s lines side by side, joined by bands ({@link ConflictDialog#sides}), each line
+   * pressed to comment on it; the comments on its lines under it, in order. Returns the next row
+   * key's number.
+   */
+  private static int splitRows(
+      Review r,
+      String file,
+      int i,
+      Patch.Hunk hunk,
+      Style code,
+      List<Node.Keyed<Message>> rows,
+      int n,
+      SyntaxTheme syntax,
+      Kit<Message> k) {
+    var lines = new ArrayList<Diff.Line>(hunk.lines().size());
+    int before = hunk.oldStart();
+    int after = hunk.newStart();
+    for (var l : hunk.lines()) {
+      lines.add(
+          switch (l.kind()) {
+            case SAME -> new Diff.Line(Diff.Kind.SAME, before++, after++, l.text());
+            case ADDED -> new Diff.Line(Diff.Kind.ADDED, 0, after++, l.text());
+            case REMOVED -> new Diff.Line(Diff.Kind.REMOVED, before++, 0, l.text());
+          });
+    }
+    rows.add(
+        ConflictDialog.sides(file, lines, syntax, code, j -> new ReviewMessage.ChooseSpot(i, j), k)
+            .key("s" + n++));
+    for (int j = 0; j < lines.size(); j++) {
+      var at = new Review.Spot(i, j);
+      if (r.spot().filter(at::equals).isPresent()) {
+        rows.add(note(r, k, at).key("c" + n++));
+      } else {
+        var noted = r.commentAt(file, at);
+        if (noted.isPresent()) {
+          rows.add(said(noted.get(), k).key("c" + n++));
+        }
+      }
+    }
+    return n;
   }
 
   /** The one-line field that writes the comment on {@code at} of the shown file. */

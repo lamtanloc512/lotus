@@ -16,6 +16,19 @@ import lotus.git.Patch;
  */
 public record DiffView(String path, Side side, Patch patch, Optional<Git.Commit> commit) {
 
+  /** The setting that says how diffs show: {@code unified} or {@code split}. */
+  public static final String LAYOUT = "git.diff_view";
+
+  /** Whether diffs show old and new side by side, as the settings {@code o} say. */
+  public static boolean split(lotus.studio.domain.settings.Options o) {
+    return o.text(LAYOUT).equals("split");
+  }
+
+  /** The setting's change that shows diffs side by side when {@code on}, else in one column. */
+  public static lotus.studio.domain.settings.SettingsMessage.Set layout(boolean on) {
+    return new lotus.studio.domain.settings.SettingsMessage.Set(LAYOUT, on ? "split" : "unified");
+  }
+
   /** Which two versions a diff compares. */
   public enum Side {
     /** The file on disk against the index: hunks stage. */
