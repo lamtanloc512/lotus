@@ -157,6 +157,40 @@ class StudioFilePreviewTest {
   }
 
   @Test
+  void theDiffShowsEachLinesOldAndNewNumbers() {
+    var app = opened(start(programs.get(), root));
+    var editor = editor(app.measured().root(), "@@").orElseThrow();
+    assertThat(editor.text().toString())
+        .isEqualTo("@@ −1 +1 @@\n1 1   class Shop {\n  2 +   int total;\n2 3   }");
+  }
+
+  @Test
+  void aFileTheSessionDeletedIsShownAsDeleted() {
+    var app = start(programs.get(), root);
+    var id = app.state().agent().session().id();
+    app.send(
+            new AgentMessage.Event(
+                id, new AgentEvent.FileChanged("src/Gone.java", "class Gone {}\n", "")))
+        .settle();
+    app.send(new FilePreviewMessage.Open("src/Gone.java", FilePreview.Mode.FILE)).settle();
+    assertThat(preview(app).current().orElseThrow().body()).isEqualTo(new FilePreview.Missing());
+    assertThat(app.dump()).contains("Deleted by the session").doesNotContain("could not be read");
+  }
+
+  private static Optional<Node.Editor<Message>> editor(LayoutBox<Message> box, String start) {
+    if (box.content() instanceof Node.Editor<Message> e && e.text().toString().startsWith(start)) {
+      return Optional.of(e);
+    }
+    for (var c : box.children()) {
+      var found = editor(c, start);
+      if (found.isPresent()) {
+        return found;
+      }
+    }
+    return Optional.empty();
+  }
+
+  @Test
   void aStreamedWordReusesThePanelWhileItsFileIsTheSame() {
     var app = opened(start(programs.get(), root));
     app.frame().settle();

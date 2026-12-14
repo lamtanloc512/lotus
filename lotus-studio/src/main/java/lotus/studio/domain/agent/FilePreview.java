@@ -55,7 +55,7 @@ public record FilePreview(List<Tab> tabs, Optional<String> shown, int clock) {
   }
 
   /** What was read of a file. */
-  public sealed interface Body permits Loading, Read, Failed {}
+  public sealed interface Body permits Loading, Read, Missing, Failed {}
 
   /** The read has not come back yet. */
   public record Loading() implements Body {}
@@ -71,7 +71,10 @@ public record FilePreview(List<Tab> tabs, Optional<String> shown, int clock) {
     }
   }
 
-  /** The file could not be read: it is gone, or something else went wrong. */
+  /** The file is not on disk: the session deleted it, or it went away since. */
+  public record Missing() implements Body {}
+
+  /** The file could not be read. */
   public record Failed(String reason) implements Body {
     public Failed {
       Objects.requireNonNull(reason, "reason");
